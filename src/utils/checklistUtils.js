@@ -43,6 +43,8 @@ export const STATUS_PLANO = {
     APROVADO: 'Aprovado',
 };
 
+export const CATEGORIAS_CHECKLIST = ['Controle Operacional', 'Manutenção', 'Patrimônio', 'Controle Legal', 'SGI'];
+
 export const TIPOS_OBJETO = ['Empurrador', 'Balsa', 'Barcaça', 'Outros'];
 
 // nome antigo do status, ainda presente em registros feitos antes da mudança

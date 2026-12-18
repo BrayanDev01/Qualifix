@@ -11,6 +11,7 @@ import { FilterMatchMode } from 'primevue/api';
 import SelectButton from 'primevue/selectbutton';
 import { apiError, callFunction, count, get, list, pointer, remove, update } from '../services/checklistApi.js';
 import {
+    CATEGORIAS_CHECKLIST,
     STATUS_EXEC,
     STATUS_PLANO,
     criticidadeInfo,
@@ -49,6 +50,8 @@ export default {
             loadingExecutions: true,
             loadingPlans: true,
 
+            filtroCategoria: 'Todos',
+            opcoesCategoria: ['Todos', ...CATEGORIAS_CHECKLIST],
             filtroPlano: 'Pendentes',
             opcoesFiltroPlano: ['Pendentes', 'Aguardando aprovação', 'Aprovadas', 'Todas'],
 
@@ -79,7 +82,9 @@ export default {
             return isQualidade(this.userInfos);
         },
         templatesVisiveis() {
-            return this.canManage ? this.templates : this.templates.filter((t) => t.ativo !== false);
+            const base = this.canManage ? this.templates : this.templates.filter((t) => t.ativo !== false);
+            if (this.filtroCategoria === 'Todos') return base;
+            return base.filter((t) => t.categoria === this.filtroCategoria);
         },
         planosFiltrados() {
             switch (this.filtroPlano) {
@@ -411,7 +416,7 @@ export default {
                         :loading="loadingTemplates"
                         dataKey="objectId"
                         v-model:filters="filtersTemplates"
-                        :globalFilterFields="['name', 'descricao']"
+                        :globalFilterFields="['name', 'descricao', 'categoria']"
                         scrollable
                         scrollHeight="600px"
                         removableSort
@@ -423,6 +428,7 @@ export default {
                                     <InputText id="searchTpl" v-model="filtersTemplates['global'].value" />
                                     <label for="searchTpl">Pesquisa Global</label>
                                 </FloatLabel>
+                                <SelectButton v-model="filtroCategoria" :options="opcoesCategoria" :allowEmpty="false" class="filtroCategoria" />
                             </div>
                         </template>
                         <template #empty>
@@ -433,6 +439,12 @@ export default {
                         </template>
 
                         <Column field="name" header="Checklist" sortable></Column>
+                        <Column field="categoria" header="Categoria" sortable style="width: 170px">
+                            <template #body="{ data }">
+                                <Tag v-if="data.categoria" :value="data.categoria" severity="secondary" />
+                                <span v-else class="hint">Sem categoria</span>
+                            </template>
+                        </Column>
                         <Column header="Embarcações / Objetos">
                             <template #body="{ data }">
                                 <div class="tags">
@@ -749,6 +761,9 @@ export default {
     align-items: center;
     justify-content: space-between;
     gap: 10px;
+    flex-wrap: wrap;
+}
+.filtroCategoria {
     flex-wrap: wrap;
 }
 .emptyTable {

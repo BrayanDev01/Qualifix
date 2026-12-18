@@ -1,6 +1,6 @@
 <script>
 import { apiError, create, list, update, uploadFile } from '../../services/checklistApi.js';
-import { CRITICIDADES, TIPOS_CAMPO, normCrit, nomeUsuario, tipoAvaliado, uid, ptCheckbox, ptSwitch } from '../../utils/checklistUtils.js';
+import { CATEGORIAS_CHECKLIST, CRITICIDADES, TIPOS_CAMPO, normCrit, nomeUsuario, tipoAvaliado, uid, ptCheckbox, ptSwitch } from '../../utils/checklistUtils.js';
 import EvidenceGallery from './EvidenceGallery.vue';
 import SelectButton from 'primevue/selectbutton';
 import MultiSelect from 'primevue/multiselect';
@@ -10,7 +10,7 @@ import InputSwitch from 'primevue/inputswitch';
 const MSG_SAIR = 'Você vai perder as alterações feitas neste checklist.\n\nDeseja realmente sair?';
 
 function emptyForm() {
-    return { objectId: null, name: '', objetosIds: [], descricao: '', limiteCritico: 0, ativo: true, items: [] };
+    return { objectId: null, name: '', categoria: null, objetosIds: [], descricao: '', limiteCritico: 0, ativo: true, items: [] };
 }
 
 export default {
@@ -26,6 +26,7 @@ export default {
             form: emptyForm(),
             criticidades: CRITICIDADES,
             tiposCampo: TIPOS_CAMPO,
+            categorias: CATEGORIAS_CHECKLIST,
             objetosOptions: [],
             uploadingRef: {},
             snapshot: '',
@@ -52,6 +53,7 @@ export default {
                 this.form = {
                     objectId: t.objectId,
                     name: t.name || '',
+                    categoria: t.categoria || null,
                     objetosIds: (t.objetos || []).map((o) => o.objectId),
                     descricao: t.descricao || '',
                     limiteCritico: t.limiteCritico || 0,
@@ -134,6 +136,7 @@ export default {
         },
         validate() {
             if (!this.form.name.trim()) return 'Informe o nome do checklist.';
+            if (!this.form.categoria) return 'Selecione a categoria do checklist.';
             if (!this.form.objetosIds.length) return 'Selecione em quais embarcações/objetos o checklist pode ser usado.';
             if (!this.form.items.length) return 'Adicione pelo menos um item.';
             for (const [idx, item] of this.form.items.entries()) {
@@ -186,6 +189,7 @@ export default {
                 .map((o) => ({ objectId: o.objectId, nome: o.nome }));
             const body = {
                 name: this.form.name.trim(),
+                categoria: this.form.categoria,
                 objetos,
                 descricao: this.form.descricao.trim(),
                 ativo: this.form.ativo,
@@ -268,6 +272,14 @@ export default {
                             emptyMessage="Cadastre em Embarcações e Localidades"
                         />
                     </div>
+                </div>
+                <div class="field">
+                    <label>Categoria *</label>
+                    <Dropdown
+                        v-model="form.categoria"
+                        :options="categorias"
+                        placeholder="Selecione a categoria"
+                    />
                 </div>
                 <div class="field">
                     <label>Descrição</label>
