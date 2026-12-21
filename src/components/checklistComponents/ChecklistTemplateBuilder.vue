@@ -97,6 +97,7 @@ export default {
                 min: null,
                 max: null,
                 unidade: '',
+                minAssinaturas: 1,
             };
         },
         async onUploadReferencia(event, item) {
@@ -174,6 +175,9 @@ export default {
                 base.min = item.min;
                 base.max = item.max;
                 base.unidade = (item.unidade || '').trim();
+            }
+            if (item.tipo === 'assinatura') {
+                base.minAssinaturas = Math.max(1, Number(item.minAssinaturas) || 1);
             }
             return base;
         },
@@ -386,6 +390,17 @@ export default {
                             <InputText v-model="item.unidade" placeholder="Ex.: bar, °C, L" />
                         </div>
                         <small class="hint">Valores fora da faixa contam como não conformidade.</small>
+                    </div>
+
+                    <div v-if="item.tipo === 'assinatura'" class="subConfig">
+                        <span class="hint">
+                            O executor coleta uma ou mais assinaturas (nome de quem assina + assinatura feita na tela).
+                            Não exige foto e não entra na pontuação.
+                        </span>
+                        <div class="field" v-if="item.obrigatorio" style="max-width: 260px">
+                            <label>Mínimo de assinaturas</label>
+                            <InputNumber v-model="item.minAssinaturas" :min="1" :max="20" showButtons />
+                        </div>
                     </div>
 
                     <div v-if="item.tipo === 'conformidade'" class="subConfig">

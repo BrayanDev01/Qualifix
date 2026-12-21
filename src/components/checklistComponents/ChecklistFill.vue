@@ -18,14 +18,17 @@ import {
     tipoAvaliado,
     valorLegivel,
     vazio,
+    assinaturasArquivos,
+    bloqueiaCriticidade,
 } from '../../utils/checklistUtils.js';
 import EvidenceGallery from './EvidenceGallery.vue';
+import SignaturePad from './SignaturePad.vue';
 import SelectButton from 'primevue/selectbutton';
 
 const MSG_SAIR = 'Você vai perder todas as respostas e fotos já preenchidas neste checklist.\n\nDeseja realmente sair?';
 
 export default {
-    components: { EvidenceGallery, SelectButton },
+    components: { EvidenceGallery, SelectButton, SignaturePad },
     props: {
         visible: Boolean,
         passo: { type: Number, default: 1 },
@@ -84,8 +87,23 @@ export default {
             for (const p of this.planosAbertos) if (!m[p.itemId] && p.status === 'Aguardando aprovação') m[p.itemId] = p;
             return m;
         },
+        /** Passo 1 liberado pelo gestor: no passo 2 as NCs já existentes entram travadas e não bloqueiam de novo */
+        ncLiberadasGestor() {
+            return this.passo === 2 && !!this.execution?.liberadoGestorPasso1;
+        },
         avaliacao() {
-            return avaliarChecklist(this.respostas.map((r) => ({ ...r, naoConforme: this.isNC(r) })));
+            const todas = avaliarChecklist(this.respostas.map((r) => ({ ...r, naoConforme: this.isNC(r) })));
+            if (!this.ncLiberadasGestor) return todas;
+            const novas = avaliarChecklist(this.respostas.filter((r) => !r.plano).map((r) => ({ ...r, naoConforme: this.isNC(r) })));
+            const bloqueado = novas.bloqueado;
+            return {
+                ...todas,
+                bloqueado,
+                resultado: bloqueado ? 'Crítico' : todas.totalNaoConformes > 0 ? 'Liberado com ressalvas' : 'Liberado',
+            };
+        },
+        travadosLiberados() {
+            return this.ncLiberadasGestor ? this.respostas.filter((r) => r.plano) : [];
         },
         respondidos() {
             return this.respostas.filter((r) => this.itemCompleto(r)).length;
@@ -113,6 +131,11 @@ export default {
         resultadoSeverity,
         statusPlanoSeverity,
         valorLegivel,
+        assinaturasArquivos,
+        bloqueiaCriticidade,
+        minAssinaturas(r) {
+            return Math.max(1, Number(r.minAssinaturas) || 1);
+        },
         async init() {
             this.obs = '';
             this.planosAbertos = [];
@@ -139,7 +162,7 @@ export default {
             return {
                 ...JSON.parse(JSON.stringify(item)),
                 criticidade: item.criticidade ? normCrit(item.criticidade) : null,
-                valor: null,
+                valor: item.tipo === 'assinatura' ? [] : null,
                 obs: '',
                 evidencias: [],
                 plano: null, // plano de ação já aberto para este item (resposta travada)
@@ -219,7 +242,10 @@ export default {
         },
         itemCompleto(r) {
             if (r.plano) return true;
-            const respondeu = r.tipo === 'foto' || !r.obrigatorio || !vazio(r.valor);
+            const respondeu =
+                r.tipo === 'foto' ||
+                !r.obrigatorio ||
+                (r.tipo === 'assinatura' ? (r.valor || []).length >= this.minAssinaturas(r) : !vazio(r.valor));
             const fotoOk = !this.precisaFoto(r) || r.evidencias.length > 0;
             const textoOk = !this.precisaTexto(r) || r.obs.trim();
             return respondeu && fotoOk && !!textoOk;
@@ -249,6 +275,11 @@ export default {
             for (const [idx, r] of this.respostas.entries()) {
                 if (r.plano) continue;
                 const n = `item ${idx + 1} ("${r.label}")`;
+                if (r.tipo === 'assinatura' && r.obrigatorio && (r.valor || []).length < this.minAssinaturas(r)) {
+                    return this.minAssinaturas(r) > 1
+                        ? `Colete pelo menos ${this.minAssinaturas(r)} assinaturas no ${n}.`
+                        : `Colete a assinatura do ${n}.`;
+                }
                 if (r.obrigatorio && r.tipo !== 'foto' && vazio(r.valor)) return `Responda o ${n}.`;
                 if (this.precisaFoto(r) && !r.evidencias.length) return `Anexe a foto do ${n}.`;
                 if (this.isNC(r) && !r.obs.trim()) return `Descreva a não conformidade do ${n}.`;
@@ -288,6 +319,7 @@ export default {
                 if (res.planos) partes.push(`${res.planos} não conformidade(s) aberta(s)`);
                 if (res.reabertas) partes.push(`${res.reabertas} NC reaberta(s)`);
                 if (res.vinculados - (res.reabertas || 0) > 0) partes.push(`${res.vinculados - (res.reabertas || 0)} item(ns) ligado(s) a NC já existente`);
+                if (res.ncLiberadasGestor) partes.push(`${res.ncLiberadasGestor} NC(s) liberada(s) pelo gestor não bloquearam`);
                 const extra = partes.length ? ` — ${partes.join(', ')}` : '';
                 if (res.bloqueado) {
                     this.$toast.add({
@@ -418,6 +450,14 @@ export default {
                 </div>
             </div>
 
+            <div v-if="ncLiberadasGestor" class="banner info">
+                <i class="pi pi-verified"></i>
+                <div>
+                    <b>Passo 1 liberado pelo gestor.</b> Os itens que já têm não conformidade em aberto entram travados e
+                    <b>não bloqueiam</b> este passo. Só um problema novo ALTA/MÉDIA encontrado agora bloqueia a embarcação.
+                </div>
+            </div>
+
             <section v-if="planosAbertos.length" class="herdadas">
                 <div class="herdadasHead">
                     <i class="pi pi-history"></i>
@@ -473,6 +513,9 @@ export default {
                     <div>Resposta: <b>{{ r.plano.respostaDada || valorLegivel(r) }}</b> — {{ r.obs }}</div>
                     <EvidenceGallery v-if="r.evidencias.length" :files="r.evidencias" />
                     <small class="hint">Será tratada pela NC existente. Não abre NC nova.</small>
+                    <small v-if="ncLiberadasGestor && bloqueiaCriticidade(r.criticidade)" class="liberadaGestor">
+                        <i class="pi pi-verified"></i> Liberada pelo gestor no passo 1 — não bloqueia o passo 2.
+                    </small>
                 </div>
 
                 <template v-else>
@@ -513,6 +556,12 @@ export default {
                         <InputText v-else-if="r.tipo === 'texto'" v-model="r.valor" class="grow" />
                         <Textarea v-else-if="r.tipo === 'textarea'" v-model="r.valor" rows="3" autoResize class="grow" />
                         <Calendar v-else-if="r.tipo === 'data'" v-model="r.valor" dateFormat="dd/mm/yy" />
+                        <div v-else-if="r.tipo === 'assinatura'" class="grow">
+                            <SignaturePad v-model="r.valor" />
+                            <small v-if="r.obrigatorio && minAssinaturas(r) > 1" class="hint">
+                                Mínimo de {{ minAssinaturas(r) }} assinaturas ({{ (r.valor || []).length }} coletada(s)).
+                            </small>
+                        </div>
                     </div>
 
                     <div v-if="isNC(r)" class="ncBox">
@@ -524,7 +573,7 @@ export default {
                         <Textarea v-model="r.obs" rows="2" autoResize placeholder="Por que este item não se aplica?" />
                     </div>
 
-                    <div class="photoBox" :class="{ missing: precisaFoto(r) && !r.evidencias.length }">
+                    <div v-if="r.tipo !== 'assinatura'" class="photoBox" :class="{ missing: precisaFoto(r) && !r.evidencias.length }">
                         <div class="inline">
                             <FileUpload
                                 mode="basic"
@@ -769,6 +818,15 @@ export default {
 .banner.danger {
     background: #fef2f2;
     color: #991b1b;
+}
+.banner.info {
+    background: #eff6ff;
+    color: #1e3a8a;
+    border: 1px solid #bfdbfe;
+}
+.liberadaGestor {
+    color: #1d4ed8;
+    font-weight: bold;
 }
 .planoNum {
     font-family: monospace;

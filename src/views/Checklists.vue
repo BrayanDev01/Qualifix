@@ -408,7 +408,7 @@ export default {
                 <Button
                     style="background-color: var(--secondary-color-gc); color: var(--primary-color-gc); font-weight: bold;"
                     icon="pi pi-plus"
-                    label="Criar Checklist"
+                    label="Criar Roteiro"
                     @click="newTemplate"
                 ></Button>
                 <Button
@@ -424,7 +424,7 @@ export default {
                 <TabPanel>
                     <template #header>
                         <i class="pi pi-file-edit tabIcon"></i>
-                        <span>Checklists</span>
+                        <span>Roteiros</span>
                     </template>
                     <DataTable
                         :value="templatesVisiveis"
@@ -520,7 +520,7 @@ export default {
                 <TabPanel>
                     <template #header>
                         <i class="pi pi-check-square tabIcon"></i>
-                        <span>Realizados</span>
+                        <span>Checklists Realizados</span>
                     </template>
                     <DataTable
                         :value="executions"

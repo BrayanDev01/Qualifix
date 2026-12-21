@@ -89,7 +89,15 @@ export default {
             this.saving = true;
             try {
                 await callFunction('checklistAssinarLiberacao', { executionId: this.execution.objectId, password: this.password });
-                this.$toast.add({ severity: 'success', summary: 'Liberado', detail: `${this.execution.objeto} liberado com pendência.`, life: 5000 });
+                this.$toast.add({
+                    severity: 'success',
+                    summary: 'Liberado',
+                    detail:
+                        Number(this.lp.passo) === 1
+                            ? `Passo 1 de ${this.execution.objeto} liberado. O passo 2 já pode ser feito.`
+                            : `${this.execution.objeto} liberado com pendência.`,
+                    life: 5000,
+                });
                 this.$emit('reGet');
                 this.close();
             } catch (error) {
@@ -181,7 +189,12 @@ export default {
                     <div class="inline">
                         <Checkbox v-model="ciente" :binary="true" inputId="ciente" :pt="ptCheckbox(ciente)" />
                         <label for="ciente">
-                            Declaro que assumo a responsabilidade pela saída de <b>{{ execution.objeto }}</b> com as pendências em aberto.
+                            <template v-if="Number(lp.passo) === 1">
+                                Declaro que assumo a responsabilidade por seguir para o passo 2 de <b>{{ execution.objeto }}</b> com as pendências do passo 1 em aberto.
+                            </template>
+                            <template v-else>
+                                Declaro que assumo a responsabilidade pela saída de <b>{{ execution.objeto }}</b> com as pendências em aberto.
+                            </template>
                         </label>
                     </div>
                     <div class="field">

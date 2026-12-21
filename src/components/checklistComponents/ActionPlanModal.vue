@@ -98,6 +98,10 @@ export default {
             }
         },
         async enviarAprovacao() {
+            if (!this.form.comentarioDepois.trim()) {
+                this.$toast.add({ severity: 'warn', summary: 'Atenção', detail: 'Descreva o que foi feito para tratar a não conformidade.', life: 4000 });
+                return;
+            }
             if (!this.form.evidenciaDepois.length) {
                 this.$toast.add({ severity: 'warn', summary: 'Atenção', detail: 'Anexe ao menos uma foto do DEPOIS.', life: 4000 });
                 return;
@@ -319,8 +323,8 @@ export default {
                 <section class="card after">
                     <div class="stepTitle">DEPOIS</div>
                     <div class="field">
-                        <span class="infoTitle">O que foi feito (opcional)</span>
-                        <Textarea v-if="editavel" v-model="form.comentarioDepois" rows="2" autoResize />
+                        <span class="infoTitle">O que foi feito <span v-if="editavel" class="req">*</span></span>
+                        <Textarea v-if="editavel" v-model="form.comentarioDepois" rows="2" autoResize placeholder="Descreva o que foi feito para resolver o problema" />
                         <p v-else class="desc">{{ form.comentarioDepois || '—' }}</p>
                     </div>
                     <div v-if="editavel" class="inline">
@@ -432,6 +436,9 @@ export default {
 </template>
 
 <style scoped>
+.req {
+    color: #dc2626;
+}
 .respCard {
     display: flex;
     align-items: center;

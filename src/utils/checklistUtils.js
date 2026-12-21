@@ -20,6 +20,7 @@ export const TIPOS_CAMPO = [
     { label: 'Texto longo', value: 'textarea', icon: 'pi pi-align-left', avaliado: false },
     { label: 'Data', value: 'data', icon: 'pi pi-calendar', avaliado: false },
     { label: 'Somente foto', value: 'foto', icon: 'pi pi-camera', avaliado: false },
+    { label: 'Assinatura', value: 'assinatura', icon: 'pi pi-user-edit', avaliado: false },
 ];
 
 export const OPCOES_CONFORMIDADE = [
@@ -135,6 +136,10 @@ export function valorLegivel(r) {
     if (!r) return '-';
     const v = r.valor;
     if (r.tipo === 'foto') return `${(r.evidencias || []).length} foto(s)`;
+    if (r.tipo === 'assinatura') {
+        const ass = Array.isArray(v) ? v : [];
+        return ass.length ? `${ass.length} assinatura(s): ${ass.map((a) => a.nome).filter(Boolean).join(', ')}` : '-';
+    }
     if (vazio(v)) return '-';
     if (r.tipo === 'conformidade') return OPCOES_CONFORMIDADE.find((o) => o.value === v)?.label ?? v;
     if (r.tipo === 'data') return formatDate(v);
@@ -208,9 +213,14 @@ export const isNA = (item, valor) => item.tipo === 'conformidade' && valor === '
 
 /** Foto obrigatória, salvo: N/A (só exige justificativa) ou resposta positiva em item que dispensa foto. */
 export function fotoObrigatoria(item, valor) {
+    if (item.tipo === 'assinatura') return false;
     if (isNA(item, valor)) return false;
     return !(item.dispensaFotoSeConforme && respostaPositiva(item, valor));
 }
+
+/** Assinaturas de um item no formato aceito pelo EvidenceGallery */
+export const assinaturasArquivos = (r) =>
+    (Array.isArray(r?.valor) ? r.valor : []).filter((a) => a && a.url).map((a) => ({ url: a.url, name: a.nome, type: 'image/png' }));
 
 /** Identificação curta do plano de ação: #12345 */
 export function planoLabel(p) {

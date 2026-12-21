@@ -13,6 +13,7 @@ import {
     statusSeverity,
     tipoAvaliado,
     valorLegivel,
+    assinaturasArquivos,
 } from '../../utils/checklistUtils.js';
 import EvidenceGallery from './EvidenceGallery.vue';
 
@@ -67,6 +68,7 @@ export default {
         statusSeverity,
         statusPlanoSeverity,
         valorLegivel,
+        assinaturasArquivos,
         isAvaliado: tipoAvaliado,
         async getPlanos() {
             this.loadingPlanos = true;
@@ -152,6 +154,11 @@ export default {
                     <template v-if="lp.status === 'Solicitada'">
                         <b>Liberação com pendência aguardando assinatura</b> de {{ lp.gestorNome }} ({{ lp.gestorEmail }}).<br />
                         Solicitado por {{ lp.solicitadoPor }} em {{ formatDate(lp.solicitadoEm, true) }} — "{{ lp.justificativa }}"
+                    </template>
+                    <template v-else-if="lp.status === 'Assinada' && Number(lp.passo) === 1">
+                        <b>Passo 1 liberado pelo Gestor</b> — assinado por {{ lp.assinadoPor }} em {{ formatDate(lp.assinadoEm, true) }}.
+                        O passo 2 é feito normalmente; as NCs do passo 1 entram travadas e não bloqueiam de novo.<br />
+                        Justificativa: "{{ lp.justificativa }}" ({{ lp.pendentes }} pendência(s) no passo 1)
                     </template>
                     <template v-else-if="lp.status === 'Assinada'">
                         <b>Liberado pelo Gestor</b> — assinado por {{ lp.assinadoPor }} em {{ formatDate(lp.assinadoEm, true) }}.<br />
@@ -270,6 +277,12 @@ export default {
                                 <i v-if="r.naoConforme" class="pi pi-exclamation-triangle ncIcon"></i>
                                 <div v-if="r.obs" class="cellObs">{{ r.obs }}</div>
                                 <EvidenceGallery v-if="r.evidencias?.length" :files="r.evidencias" />
+                                <div v-if="r.tipo === 'assinatura' && r.valor?.length" class="assinaturasView">
+                                    <div v-for="a in r.valor" :key="a.url" class="assView">
+                                        <img :src="a.url" :alt="`Assinatura de ${a.nome}`" />
+                                        <small>{{ a.nome }}</small>
+                                    </div>
+                                </div>
                             </template>
                             <span v-else class="hint"><i class="pi pi-lock"></i> —</span>
                         </div>
@@ -288,6 +301,26 @@ export default {
 </template>
 
 <style scoped>
+.assinaturasView {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 6px;
+}
+.assView {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    border: 1px solid rgb(225, 225, 225);
+    border-radius: 6px;
+    padding: 4px;
+    background: #fff;
+}
+.assView img {
+    width: 140px;
+    height: 56px;
+    object-fit: contain;
+}
 .view {
     display: flex;
     flex-direction: column;

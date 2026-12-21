@@ -166,7 +166,10 @@ export default {
                     <i class="pi pi-check-circle"></i>
                     <div>
                         <b>Liberado pelo Gestor</b> — assinado por {{ lp.assinadoPor }} em {{ formatDate(lp.assinadoEm, true) }}.
-                        A embarcação está liberada para sair com as pendências acima.
+                        <template v-if="Number(lp.passo) === 1">
+                            O passo 2 (saída) pode ser feito normalmente; as pendências acima continuam em aberto e não bloqueiam de novo.
+                        </template>
+                        <template v-else>A embarcação está liberada para sair com as pendências acima.</template>
                     </div>
                 </div>
                 <div v-else-if="lp?.status === 'Recusada'" class="banner danger">
@@ -206,8 +209,14 @@ export default {
                     <div v-if="!recusando" class="inline">
                         <Checkbox v-model="ciente" :binary="true" inputId="assCiente" :pt="ptCheckbox(ciente)" />
                         <label for="assCiente">
-                            Declaro que assumo a responsabilidade pela saída de <b>{{ execution.objeto }}</b>
-                            com as pendências em aberto listadas acima.
+                            <template v-if="Number(lp?.passo) === 1">
+                                Declaro que assumo a responsabilidade por seguir para o passo 2 de <b>{{ execution.objeto }}</b>
+                                com as pendências do passo 1 listadas acima.
+                            </template>
+                            <template v-else>
+                                Declaro que assumo a responsabilidade pela saída de <b>{{ execution.objeto }}</b>
+                                com as pendências em aberto listadas acima.
+                            </template>
                         </label>
                     </div>
                     <div v-else class="field">
