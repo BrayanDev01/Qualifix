@@ -27,6 +27,13 @@ export default {
             uploading: false,
             reprovando: false,
             motivo: '',
+            // responsável
+            usuarios: [],
+            carregandoUsuarios: false,
+            atribuindo: false,
+            dialogDirecionar: false,
+            direcionarPara: null,
+            direcionarObs: '',
         };
     },
     computed: {
@@ -36,6 +43,16 @@ export default {
         podeAvaliar() {
             return this.form?.status === STATUS_PLANO.AGUARDANDO && isQualidade(this.userInfos);
         },
+        souResponsavel() {
+            return !!this.form?.responsavel?.objectId && this.form.responsavel.objectId === this.userInfos?.objectId;
+        },
+        usuariosDirecionar() {
+            const atual = this.form?.responsavel?.objectId;
+            return this.usuarios.filter((u) => u.objectId !== atual);
+        },
+        historicoOrdenado() {
+            return [...(this.form?.historico || [])].sort((a, b) => new Date(b.em) - new Date(a.em));
+        },
     },
     watch: {
         visible(v) {
@@ -44,6 +61,7 @@ export default {
             this.form = { ...p, evidenciaAntes: p.evidenciaAntes || [], evidenciaDepois: p.evidenciaDepois || [], comentarioDepois: p.comentarioDepois || '' };
             this.reprovando = false;
             this.motivo = '';
+            this.dialogDirecionar = false;
         },
     },
     methods: {
@@ -133,6 +151,64 @@ export default {
                 this.saving = false;
             }
         },
+        // ---------------- Responsável ----------------
+        aplicarResponsavel(res) {
+            this.form = {
+                ...this.form,
+                responsavel: { __type: 'Pointer', className: '_User', objectId: res.responsavelId },
+                responsavelNome: res.responsavelNome,
+                responsavelEmail: res.responsavelEmail,
+                responsavelDesde: { __type: 'Date', iso: res.responsavelDesde },
+                historico: res.historico || [],
+            };
+            this.$emit('reGet');
+        },
+        async atribuir(userId = null, observacao = '') {
+            this.atribuindo = true;
+            try {
+                const res = await callFunction('checklistAtribuirResponsavel', { planId: this.form.objectId, userId, observacao });
+                this.aplicarResponsavel(res);
+                if (res.responsavelId === this.userInfos?.objectId) {
+                    this.$toast.add({ severity: 'success', summary: 'Responsável', detail: 'Agora você é o responsável.', life: 3000 });
+                } else {
+                    this.$toast.add({ severity: 'success', summary: 'Responsável', detail: `Direcionada para ${res.responsavelNome}.`, life: 3000 });
+                    if (!res.emailEnviado) {
+                        this.$toast.add({ severity: 'warn', summary: 'E-mail não enviado', detail: `${res.responsavelNome} não foi avisado(a) por e-mail (${res.emailErro || 'motivo desconhecido'}).`, life: 7000 });
+                    }
+                }
+                return true;
+            } catch (error) {
+                const msg = error?.response?.data?.code === 141
+                    ? 'A função checklistAtribuirResponsavel ainda não foi publicada no servidor.'
+                    : apiError(error);
+                this.$toast.add({ severity: 'error', summary: 'Erro', detail: msg, life: 5000 });
+                return false;
+            } finally {
+                this.atribuindo = false;
+            }
+        },
+        pegarParaMim() {
+            this.atribuir();
+        },
+        async abrirDirecionar() {
+            this.direcionarPara = null;
+            this.direcionarObs = '';
+            this.dialogDirecionar = true;
+            if (this.usuarios.length) return;
+            this.carregandoUsuarios = true;
+            try {
+                this.usuarios = await callFunction('rncListarUsuarios');
+            } catch (error) {
+                this.$toast.add({ severity: 'error', summary: 'Erro', detail: apiError(error, 'Não foi possível carregar as pessoas'), life: 5000 });
+            } finally {
+                this.carregandoUsuarios = false;
+            }
+        },
+        async confirmarDirecionar() {
+            if (!this.direcionarPara) return;
+            const ok = await this.atribuir(this.direcionarPara.objectId, this.direcionarObs);
+            if (ok) this.dialogDirecionar = false;
+        },
         close() {
             this.$emit('update:visible', false);
         },
@@ -204,6 +280,32 @@ export default {
                 <div>Aprovado por <b>{{ form.aprovadoPor }}</b> em {{ formatDate(form.aprovadoEm, true) }}</div>
             </div>
 
+            <section class="card respCard">
+                <div class="respInfo">
+                    <i class="pi pi-user" style="font-size: 1.3rem"></i>
+                    <div>
+                        <span class="infoTitle">Responsável</span>
+                        <div v-if="form.responsavelNome" class="respNome">
+                            {{ form.responsavelNome }}
+                            <span v-if="souResponsavel" class="voce">(você)</span>
+                        </div>
+                        <div v-else class="semResp">Sem responsável</div>
+                        <div v-if="form.responsavelDesde" class="hint">Desde {{ formatDate(form.responsavelDesde, true) }}</div>
+                    </div>
+                </div>
+                <div class="respAcoes">
+                    <Button
+                        v-if="!souResponsavel"
+                        label="Pegar para mim"
+                        icon="pi pi-user-plus"
+                        class="acceptButton"
+                        :loading="atribuindo"
+                        @click="pegarParaMim"
+                    />
+                    <Button label="Direcionar" icon="pi pi-send" class="rejectButton" :disabled="atribuindo" @click="abrirDirecionar" />
+                </div>
+            </section>
+
             <div class="grid2">
                 <section class="card before">
                     <div class="stepTitle">ANTES</div>
@@ -253,8 +355,9 @@ export default {
 
             <details v-if="form.historico?.length" class="historico">
                 <summary>Histórico ({{ form.historico.length }})</summary>
-                <div v-for="(h, i) in form.historico" :key="i" class="histRow">
-                    <span class="hint">{{ formatDate(h.em, true) }}</span> — <b>{{ h.por }}</b>: {{ h.acao }}
+                <div v-for="(h, i) in historicoOrdenado" :key="i" class="histRow">
+                    <span class="hint">{{ formatDate(h.em, true) }}</span> — <b>{{ h.porNome || h.por }}</b>: {{ h.acao }}
+                    <div v-if="h.observacao" class="histObs">"{{ h.observacao }}"</div>
                 </div>
             </details>
         </div>
@@ -285,9 +388,92 @@ export default {
             </template>
         </template>
     </Dialog>
+
+    <Dialog
+        v-model:visible="dialogDirecionar"
+        modal
+        :draggable="false"
+        header="Direcionar não conformidade"
+        :style="{ width: '480px' }"
+        :breakpoints="{ '575px': '95vw' }"
+    >
+        <div class="direcionar">
+            <label>Para quem?</label>
+            <Dropdown
+                v-model="direcionarPara"
+                :options="usuariosDirecionar"
+                optionLabel="nome"
+                dataKey="objectId"
+                filter
+                :filterFields="['nome', 'email', 'department']"
+                :loading="carregandoUsuarios"
+                placeholder="Busque por nome, e-mail ou departamento"
+                emptyFilterMessage="Ninguém encontrado"
+                style="width: 100%"
+            >
+                <template #option="{ option }">
+                    <div>
+                        <div><b>{{ option.department || 'Sem departamento' }}</b> · {{ option.nome }}</div>
+                        <small class="hint">{{ option.email || 'Sem e-mail cadastrado' }}</small>
+                    </div>
+                </template>
+            </Dropdown>
+            <small v-if="direcionarPara && !direcionarPara.email" class="avisoEmail">
+                {{ direcionarPara.nome }} não tem e-mail cadastrado e não será avisado(a).
+            </small>
+            <label>Observação (opcional)</label>
+            <Textarea v-model="direcionarObs" rows="3" autoResize placeholder="Ex.: verificar na próxima parada em Itacoatiara" />
+        </div>
+        <template #footer>
+            <Button label="Cancelar" class="rejectButton" @click="dialogDirecionar = false" />
+            <Button label="Direcionar" icon="pi pi-send" class="acceptButton" :disabled="!direcionarPara" :loading="atribuindo" @click="confirmarDirecionar" />
+        </template>
+    </Dialog>
 </template>
 
 <style scoped>
+.respCard {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.respInfo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+.respNome {
+    font-weight: bold;
+    color: #1d4ed8;
+}
+.voce {
+    font-weight: normal;
+    font-style: italic;
+}
+.semResp {
+    font-weight: bold;
+    color: #ea580c;
+}
+.respAcoes {
+    display: flex;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+.histObs {
+    font-style: italic;
+    color: #555;
+    margin-left: 12px;
+}
+.direcionar {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+.avisoEmail {
+    color: #c2410c;
+}
 .plan {
     display: flex;
     flex-direction: column;
@@ -336,6 +522,11 @@ export default {
     display: flex;
     flex-direction: column;
     gap: 10px;
+}
+.card.respCard {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
 }
 .card.before { border-top: 6px solid #ef4444; }
 .card.after { border-top: 6px solid #22c55e; }

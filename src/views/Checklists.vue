@@ -53,6 +53,8 @@ export default {
             filtroCategoria: 'Todos',
             opcoesCategoria: ['Todos', ...CATEGORIAS_CHECKLIST],
             filtroPlano: 'Pendentes',
+            filtroResponsavel: 'Todas',
+            opcoesFiltroResponsavel: ['Todas', 'Só as minhas', 'Sem responsável'],
             opcoesFiltroPlano: ['Pendentes', 'Aguardando aprovação', 'Aprovadas', 'Todas'],
 
             filtersTemplates: { global: { value: null, matchMode: FilterMatchMode.CONTAINS } },
@@ -87,16 +89,26 @@ export default {
             return base.filter((t) => t.categoria === this.filtroCategoria);
         },
         planosFiltrados() {
+            let lista;
             switch (this.filtroPlano) {
                 case 'Pendentes':
-                    return this.actionPlans.filter((p) => p.status !== STATUS_PLANO.APROVADO);
+                    lista = this.actionPlans.filter((p) => p.status !== STATUS_PLANO.APROVADO);
+                    break;
                 case 'Aguardando aprovação':
-                    return this.actionPlans.filter((p) => p.status === STATUS_PLANO.AGUARDANDO);
+                    lista = this.actionPlans.filter((p) => p.status === STATUS_PLANO.AGUARDANDO);
+                    break;
                 case 'Aprovadas':
-                    return this.actionPlans.filter((p) => p.status === STATUS_PLANO.APROVADO);
+                    lista = this.actionPlans.filter((p) => p.status === STATUS_PLANO.APROVADO);
+                    break;
                 default:
-                    return this.actionPlans;
+                    lista = this.actionPlans;
             }
+            if (this.filtroResponsavel === 'Só as minhas') {
+                lista = lista.filter((p) => p.responsavel?.objectId && p.responsavel.objectId === this.userInfos?.objectId);
+            } else if (this.filtroResponsavel === 'Sem responsável') {
+                lista = lista.filter((p) => !p.responsavel?.objectId);
+            }
+            return lista;
         },
         kpis() {
             return {
@@ -233,8 +245,11 @@ export default {
                 this.$toast.add({ severity: 'error', summary: 'Erro', detail: apiError(error), life: 3000 });
             }
         },
+        qtdCrit(t, crit) {
+            return (t.items || []).filter((i) => tipoAvaliado(i.tipo) && criticidadeInfo(i.criticidade).value === crit).length;
+        },
         qtdAlta(t) {
-            return (t.items || []).filter((i) => tipoAvaliado(i.tipo) && criticidadeInfo(i.criticidade).value === 'alta').length;
+            return this.qtdCrit(t, 'alta');
         },
         nomesObjetos(t) {
             if (t.objetos?.length) return t.objetos.map((o) => o.nome);
@@ -462,6 +477,18 @@ export default {
                                 <span v-else>0</span>
                             </template>
                         </Column>
+                        <Column header="Itens MÉDIA" style="width: 115px">
+                            <template #body="{ data }">
+                                <Tag v-if="qtdCrit(data, 'media')" severity="warning" :value="qtdCrit(data, 'media')" />
+                                <span v-else>0</span>
+                            </template>
+                        </Column>
+                        <Column header="Itens BAIXA" style="width: 115px">
+                            <template #body="{ data }">
+                                <Tag v-if="qtdCrit(data, 'baixa')" severity="info" :value="qtdCrit(data, 'baixa')" />
+                                <span v-else>0</span>
+                            </template>
+                        </Column>
                         <Column header="Situação" v-if="canManage" style="width: 110px">
                             <template #body="{ data }">
                                 <Tag :severity="data.ativo === false ? 'warning' : 'success'" :value="data.ativo === false ? 'Inativo' : 'Ativo'" />
@@ -578,7 +605,7 @@ export default {
                         :loading="loadingPlans"
                         dataKey="objectId"
                         v-model:filters="filtersPlans"
-                        :globalFilterFields="['numericId', 'checklistName', 'objeto', 'localidade', 'itemLabel', 'status', 'descricaoProblema']"
+                        :globalFilterFields="['numericId', 'checklistName', 'objeto', 'localidade', 'itemLabel', 'status', 'descricaoProblema', 'responsavelNome']"
                         scrollable
                         scrollHeight="600px"
                         removableSort
@@ -593,6 +620,7 @@ export default {
                                     <label for="searchPlan">Pesquisa Global</label>
                                 </FloatLabel>
                                 <SelectButton v-model="filtroPlano" :options="opcoesFiltroPlano" :allowEmpty="false" />
+                                <SelectButton v-model="filtroResponsavel" :options="opcoesFiltroResponsavel" :allowEmpty="false" />
                             </div>
                         </template>
                         <template #empty>
@@ -636,6 +664,14 @@ export default {
                         <Column field="status" header="Status" sortable>
                             <template #body="{ data }">
                                 <Tag :value="data.status" :severity="statusPlanoSeverity(data.status)" />
+                            </template>
+                        </Column>
+                        <Column field="responsavelNome" header="Responsável" sortable style="min-width: 160px">
+                            <template #body="{ data }">
+                                <span v-if="data.responsavelNome" class="respNome">
+                                    {{ data.responsavelNome }}<span v-if="data.responsavel?.objectId === userInfos?.objectId" class="voce"> (você)</span>
+                                </span>
+                                <Tag v-else value="Sem responsável" severity="warning" icon="pi pi-user-minus" />
                             </template>
                         </Column>
                         <Column header="Ações" v-if="canManage" style="width: 80px">
@@ -762,6 +798,14 @@ export default {
     justify-content: space-between;
     gap: 10px;
     flex-wrap: wrap;
+}
+.respNome {
+    font-weight: bold;
+    color: #1d4ed8;
+}
+.voce {
+    font-weight: normal;
+    font-style: italic;
 }
 .filtroCategoria {
     flex-wrap: wrap;
