@@ -1,5 +1,5 @@
 <script>
-import { apiError, callFunction, list, uploadFile } from '../../services/checklistApi.js';
+import { apiError, callFunction, deleteFile, list, uploadFile } from '../../services/checklistApi.js';
 import {
     OPCOES_CONFORMIDADE,
     STATUS_EXEC_ABERTOS,
@@ -16,6 +16,7 @@ import {
     resultadoSeverity,
     statusPlanoSeverity,
     tipoAvaliado,
+    tipoSemFoto,
     valorLegivel,
     vazio,
     assinaturasArquivos,
@@ -50,6 +51,7 @@ export default {
             opcoesConformidade: OPCOES_CONFORMIDADE,
             saving: false,
             uploading: {},
+            envioIncerto: false, // caiu a conexão ao finalizar: o passo pode ter sido gravado com estes arquivos
         };
     },
     computed: {
@@ -124,6 +126,7 @@ export default {
     },
     methods: {
         isAvaliado: tipoAvaliado,
+        tipoSemFoto,
         criticidadeInfo,
         formatDate,
         planoLabel,
@@ -138,6 +141,7 @@ export default {
         },
         async init() {
             this.obs = '';
+            this.envioIncerto = false;
             this.planosAbertos = [];
             this.getLocalidades();
 
@@ -268,6 +272,12 @@ export default {
                 this.uploading = { ...this.uploading, [r.id]: false };
             }
         },
+        apagarArquivo(arquivo) {
+            if (arquivo && !this.envioIncerto) deleteFile(arquivo.url, this.$toast);
+        },
+        removerFoto(r, i) {
+            this.apagarArquivo(r.evidencias.splice(i, 1)[0]);
+        },
         validate() {
             if (this.passo === 1 && !this.objetoId) return 'Selecione a embarcação / objeto.';
             if (this.checklistEmAndamento) return `${this.objetoSelecionado.nome} já tem um checklist em andamento.`;
@@ -336,6 +346,7 @@ export default {
             } catch (error) {
                 console.log(error);
                 this.$toast.add({ severity: 'error', summary: 'Erro', detail: apiError(error, 'Erro ao salvar checklist'), life: 6000 });
+                if (!error?.response) this.envioIncerto = true;
             } finally {
                 this.saving = false;
             }
@@ -553,11 +564,19 @@ export default {
                             <span v-if="r.unidade">{{ r.unidade }}</span>
                             <small class="hint">{{ faixaTexto(r) }}</small>
                         </div>
+                        <InputNumber
+                            v-else-if="r.tipo === 'quantidade'"
+                            v-model="r.valor"
+                            :min="0"
+                            :maxFractionDigits="2"
+                            locale="pt-BR"
+                            placeholder="Informe a quantidade"
+                        />
                         <InputText v-else-if="r.tipo === 'texto'" v-model="r.valor" class="grow" />
                         <Textarea v-else-if="r.tipo === 'textarea'" v-model="r.valor" rows="3" autoResize class="grow" />
                         <Calendar v-else-if="r.tipo === 'data'" v-model="r.valor" dateFormat="dd/mm/yy" />
                         <div v-else-if="r.tipo === 'assinatura'" class="grow">
-                            <SignaturePad v-model="r.valor" />
+                            <SignaturePad v-model="r.valor" @removida="apagarArquivo" />
                             <small v-if="r.obrigatorio && minAssinaturas(r) > 1" class="hint">
                                 Mínimo de {{ minAssinaturas(r) }} assinaturas ({{ (r.valor || []).length }} coletada(s)).
                             </small>
@@ -573,7 +592,7 @@ export default {
                         <Textarea v-model="r.obs" rows="2" autoResize placeholder="Por que este item não se aplica?" />
                     </div>
 
-                    <div v-if="r.tipo !== 'assinatura'" class="photoBox" :class="{ missing: precisaFoto(r) && !r.evidencias.length }">
+                    <div v-if="!tipoSemFoto(r.tipo)" class="photoBox" :class="{ missing: precisaFoto(r) && !r.evidencias.length }">
                         <div class="inline">
                             <FileUpload
                                 mode="basic"
@@ -591,7 +610,7 @@ export default {
                             <small v-else-if="isNA(r) && !r.evidencias.length" class="hint">N/A — foto opcional, justificativa obrigatória</small>
                             <small v-else-if="!precisaFoto(r) && !r.evidencias.length" class="hint">Resposta positiva — foto dispensada</small>
                         </div>
-                        <EvidenceGallery v-if="r.evidencias.length" :files="r.evidencias" removable @remove="r.evidencias.splice($event, 1)" />
+                        <EvidenceGallery v-if="r.evidencias.length" :files="r.evidencias" removable @remove="removerFoto(r, $event)" />
                     </div>
                 </template>
             </section>

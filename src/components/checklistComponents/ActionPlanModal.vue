@@ -1,5 +1,5 @@
 <script>
-import { apiError, callFunction, update, uploadFile } from '../../services/checklistApi.js';
+import { apiError, callFunction, deleteFile, update, uploadFile } from '../../services/checklistApi.js';
 import {
     STATUS_PLANO,
     bloqueiaCriticidade,
@@ -25,6 +25,8 @@ export default {
             form: null,
             saving: false,
             uploading: false,
+            fotosSalvas: [], // links do DEPOIS que já podem estar gravados na NC
+            fotosParaApagar: [], // removidas da tela; só saem do servidor depois de salvar
             reprovando: false,
             motivo: '',
             // responsável
@@ -59,6 +61,8 @@ export default {
             if (!v || !this.plan) return;
             const p = JSON.parse(JSON.stringify(this.plan));
             this.form = { ...p, evidenciaAntes: p.evidenciaAntes || [], evidenciaDepois: p.evidenciaDepois || [], comentarioDepois: p.comentarioDepois || '' };
+            this.fotosSalvas = this.form.evidenciaDepois.map((f) => f.url);
+            this.fotosParaApagar = [];
             this.reprovando = false;
             this.motivo = '';
             this.dialogDirecionar = false;
@@ -82,13 +86,28 @@ export default {
                 this.uploading = false;
             }
         },
+        /** Foto recém-enviada é apagada na hora; a que já está gravada na NC, só depois de salvar sem ela. */
+        removerFotoDepois(i) {
+            const [foto] = this.form.evidenciaDepois.splice(i, 1);
+            if (this.fotosSalvas.includes(foto.url)) this.fotosParaApagar.push(foto.url);
+            else deleteFile(foto.url, this.$toast);
+        },
+        marcarFotosSalvas() {
+            this.fotosSalvas = [...this.fotosSalvas, ...this.form.evidenciaDepois.map((f) => f.url)];
+        },
+        apagarFotosRemovidas() {
+            this.fotosParaApagar.forEach((url) => deleteFile(url, this.$toast));
+            this.fotosParaApagar = [];
+        },
         async salvarRascunho() {
             this.saving = true;
+            this.marcarFotosSalvas();
             try {
                 await update('ChecklistActionPlan', this.form.objectId, {
                     evidenciaDepois: this.form.evidenciaDepois,
                     comentarioDepois: this.form.comentarioDepois.trim(),
                 });
+                this.apagarFotosRemovidas();
                 this.$toast.add({ severity: 'success', summary: 'Salvo', detail: 'Rascunho salvo', life: 2500 });
                 this.$emit('reGet');
             } catch (error) {
@@ -107,12 +126,14 @@ export default {
                 return;
             }
             this.saving = true;
+            this.marcarFotosSalvas();
             try {
                 const res = await callFunction('checklistEnviarPlanoAprovacao', {
                     planId: this.form.objectId,
                     comentarioDepois: this.form.comentarioDepois,
                     evidenciaDepois: this.form.evidenciaDepois,
                 });
+                this.apagarFotosRemovidas();
                 this.$toast.add({
                     severity: res.emailEnviado ? 'success' : 'warn',
                     summary: 'Não conformidade tratada',
@@ -341,7 +362,7 @@ export default {
                         />
                         <i v-if="uploading" class="pi pi-spin pi-spinner"></i>
                     </div>
-                    <EvidenceGallery :files="form.evidenciaDepois" :removable="editavel" @remove="form.evidenciaDepois.splice($event, 1)" />
+                    <EvidenceGallery :files="form.evidenciaDepois" :removable="editavel" @remove="removerFotoDepois($event)" />
                 </section>
             </div>
 

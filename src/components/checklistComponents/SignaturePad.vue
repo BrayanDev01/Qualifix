@@ -10,7 +10,7 @@ export default {
         modelValue: { type: Array, default: () => [] },
         disabled: { type: Boolean, default: false },
     },
-    emits: ['update:modelValue'],
+    emits: ['update:modelValue', 'removida'],
     data() {
         return {
             nome: '',
@@ -116,8 +116,9 @@ export default {
         },
         remover(i) {
             const l = [...this.lista];
-            l.splice(i, 1);
+            const [removida] = l.splice(i, 1);
             this.$emit('update:modelValue', l);
+            this.$emit('removida', removida);
         },
         dataHora(v) {
             return v ? new Date(v).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '';

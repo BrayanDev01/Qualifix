@@ -68,15 +68,40 @@ export function apiError(error, fallback = 'Erro inesperado') {
     return error?.response?.data?.error || error?.message || fallback;
 }
 
-/** Envia um arquivo para o Parse Files do Back4app. */
+// ---------- Arquivos (fotos e assinaturas) ----------
+// Mesma rota usada pelo app: nenhum arquivo do checklist vai para o Parse Files, no Back4app fica só o link.
+const UPLOAD_URL = 'https://connectapi.3nf.com.br/uploadQualidade';
+
+/** Envia um arquivo (multipart, campo "files") e devolve { name, url, type, uploadedAt }. */
 export async function uploadFile(file) {
     const safeName = file.name
-        .normalize('NFD').replace(/[̀-ͯ]/g, '')
+        .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-zA-Z0-9._-]/g, '_');
+    const unico = `${Date.now()}_${Math.random().toString(36).slice(2, 8)}_${safeName}`;
 
-    const { data } = await axios.post(`${BASE}files/${Date.now()}_${safeName}`, file, {
-        headers: headers({ 'Content-Type': file.type || 'application/octet-stream', ...sessionHeader() }),
-    });
+    const formData = new FormData();
+    formData.append('files', new File([file], unico, { type: file.type || 'application/octet-stream' }));
 
-    return { name: file.name, url: data.url, type: file.type || '', uploadedAt: new Date().toISOString() };
+    // sem os headers do Parse: as chaves e a sessão não devem ir para esta API
+    const { data } = await axios.post(UPLOAD_URL, formData, { timeout: 120000 });
+
+    const enviado = [].concat(data?.files ?? data)[0];
+    const url = typeof enviado === 'string' ? enviado : enviado?.location || enviado?.url;
+    if (!/^https?:\/\//i.test(url || '')) throw new Error('O upload terminou, mas a API não devolveu o link do arquivo.');
+
+    return { name: file.name, url, type: file.type || '', uploadedAt: new Date().toISOString() };
+}
+
+/** Arquivo antigo, enviado quando o checklist ainda usava o Parse Files (continua abrindo, mas não é apagado por aqui). */
+const ehParseFiles = (url) => /^https?:\/\/parsefiles\.back4app\.com\//i.test(url || '');
+
+/** Apaga o arquivo do servidor. Se falhar, só avisa: a remoção na tela não é interrompida. */
+export async function deleteFile(url, toast) {
+    if (!url || ehParseFiles(url)) return;
+    try {
+        await axios.delete(UPLOAD_URL, { data: { fileUrl: url } });
+    } catch (error) {
+        console.log(error);
+        toast?.add({ severity: 'warn', summary: 'Atenção', detail: 'O arquivo foi removido da tela, mas não foi apagado do servidor.', life: 5000 });
+    }
 }

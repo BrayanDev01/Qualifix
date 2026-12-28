@@ -1,5 +1,5 @@
 <script>
-import { apiError, create, list, update, uploadFile } from '../../services/checklistApi.js';
+import { apiError, create, deleteFile, list, update, uploadFile } from '../../services/checklistApi.js';
 import { CATEGORIAS_CHECKLIST, CRITICIDADES, TIPOS_CAMPO, normCrit, nomeUsuario, tipoAvaliado, uid, ptCheckbox, ptSwitch } from '../../utils/checklistUtils.js';
 import EvidenceGallery from './EvidenceGallery.vue';
 import SelectButton from 'primevue/selectbutton';
@@ -29,6 +29,7 @@ export default {
             categorias: CATEGORIAS_CHECKLIST,
             objetosOptions: [],
             uploadingRef: {},
+            refsNovas: [], // fotos enviadas agora e ainda não salvas em nenhum roteiro
             snapshot: '',
             saving: false,
         };
@@ -48,6 +49,7 @@ export default {
             }
             document.addEventListener('keydown', this.onKeydown);
             this.getObjetos();
+            this.refsNovas = [];
             if (this.template) {
                 const t = JSON.parse(JSON.stringify(this.template));
                 this.form = {
@@ -104,13 +106,23 @@ export default {
             this.uploadingRef = { ...this.uploadingRef, [item.id]: true };
             try {
                 if (!item.fotoReferencia) item.fotoReferencia = [];
-                for (const file of event.files) item.fotoReferencia.push(await uploadFile(file));
+                for (const file of event.files) {
+                    const arquivo = await uploadFile(file);
+                    item.fotoReferencia.push(arquivo);
+                    this.refsNovas.push(arquivo.url);
+                }
             } catch (error) {
                 console.log(error);
                 this.$toast.add({ severity: 'error', summary: 'Erro', detail: apiError(error, 'Falha ao enviar foto'), life: 4000 });
             } finally {
                 this.uploadingRef = { ...this.uploadingRef, [item.id]: false };
             }
+        },
+        /** Só apaga do servidor o que ainda não foi salvo: checklists já realizados guardam o link da foto de referência. */
+        removerReferencia(item, i) {
+            const [arquivo] = item.fotoReferencia.splice(i, 1);
+            const emOutroItem = this.form.items.some((x) => (x.fotoReferencia || []).some((f) => f.url === arquivo.url));
+            if (this.refsNovas.includes(arquivo.url) && !emOutroItem) deleteFile(arquivo.url, this.$toast);
         },
         addItem(tipo) {
             this.form.items.push(this.novoItem(tipo));
@@ -163,7 +175,7 @@ export default {
                 criticidade: tipoAvaliado(item.tipo) ? item.criticidade : null,
                 obrigatorio: !!item.obrigatorio,
                 dispensaFotoSeConforme: tipoAvaliado(item.tipo) ? !!item.dispensaFotoSeConforme : false,
-                fotoReferencia: item.fotoReferencia || [],
+                fotoReferencia: item.tipo === 'quantidade' ? [] : item.fotoReferencia || [],
                 ajuda: (item.ajuda || '').trim(),
             };
             if (item.tipo === 'select') {
@@ -188,6 +200,7 @@ export default {
                 return;
             }
             this.saving = true;
+            this.refsNovas = []; // a partir daqui podem estar gravadas no roteiro
             const objetos = this.objetosOptions
                 .filter((o) => this.form.objetosIds.includes(o.objectId))
                 .map((o) => ({ objectId: o.objectId, nome: o.nome }));
@@ -403,6 +416,13 @@ export default {
                         </div>
                     </div>
 
+                    <div v-if="item.tipo === 'quantidade'" class="subConfig">
+                        <span class="hint">
+                            O operador informa só um número, no passo 1 e no passo 2.
+                            Não exige foto, não tem criticidade e não abre não conformidade.
+                        </span>
+                    </div>
+
                     <div v-if="item.tipo === 'conformidade'" class="subConfig">
                         <span class="hint">O operador escolhe entre <b>Conforme</b>, <b>Não conforme</b> e <b>N/A</b>. "Não conforme" abre uma não conformidade (NC); "N/A" exige justificativa.</span>
                     </div>
@@ -412,7 +432,7 @@ export default {
                         <InputText v-model="item.ajuda" placeholder="Ex.: verificar visualmente o nível no visor" />
                     </div>
 
-                    <div class="field">
+                    <div v-if="item.tipo !== 'quantidade'" class="field">
                         <label>Foto de referência (opcional) — mostrada ao executor como exemplo</label>
                         <div class="inline">
                             <FileUpload
@@ -432,7 +452,7 @@ export default {
                             v-if="item.fotoReferencia?.length"
                             :files="item.fotoReferencia"
                             removable
-                            @remove="item.fotoReferencia.splice($event, 1)"
+                            @remove="removerReferencia(item, $event)"
                         />
                     </div>
                 </div>

@@ -61,6 +61,9 @@ export default {
             filtersExecutions: { global: { value: null, matchMode: FilterMatchMode.CONTAINS } },
             filtersPlans: { global: { value: null, matchMode: FilterMatchMode.CONTAINS } },
 
+            showObjetos: false,
+            templateObjetos: null,
+
             showBuilder: false,
             templateForEdit: null,
             showFill: false,
@@ -254,6 +257,11 @@ export default {
         nomesObjetos(t) {
             if (t.objetos?.length) return t.objetos.map((o) => o.nome);
             return t.objeto ? [t.objeto] : [];
+        },
+
+        verObjetos(t) {
+            this.templateObjetos = t;
+            this.showObjetos = true;
         },
 
         // ---------- Realizar passos ----------
@@ -462,10 +470,19 @@ export default {
                         </Column>
                         <Column header="Embarcações / Objetos">
                             <template #body="{ data }">
-                                <div class="tags">
-                                    <Tag v-for="n in nomesObjetos(data)" :key="n" :value="n" severity="info" />
-                                    <span v-if="!nomesObjetos(data).length" class="hint">Nenhum</span>
-                                </div>
+                                <button
+                                    v-if="nomesObjetos(data).length"
+                                    type="button"
+                                    class="objetosCell"
+                                    title="Ver todas as embarcações / objetos"
+                                    @click.stop="verObjetos(data)"
+                                >
+                                    <Tag v-for="n in nomesObjetos(data).slice(0, 2)" :key="n" severity="info" class="objetoChip">
+                                        <span class="objetoNome">{{ n }}</span>
+                                    </Tag>
+                                    <Tag v-if="nomesObjetos(data).length > 2" severity="secondary" class="objetoMais" :value="`+${nomesObjetos(data).length - 2}`" />
+                                </button>
+                                <span v-else class="hint">Nenhum</span>
                             </template>
                         </Column>
                         <Column header="Itens" style="width: 80px">
@@ -711,6 +728,22 @@ export default {
             @exportar="abrirExportar"
         />
         <Dialog
+            v-model:visible="showObjetos"
+            modal
+            dismissableMask
+            :draggable="false"
+            header="Embarcações / Objetos"
+            :style="{ width: '560px' }"
+            :breakpoints="{ '620px': '96vw' }"
+        >
+            <div v-if="templateObjetos" class="exportBox">
+                <div><b>{{ templateObjetos.name }}</b> — {{ nomesObjetos(templateObjetos).length }} relacionado(s)</div>
+                <div class="tags">
+                    <Tag v-for="n in nomesObjetos(templateObjetos)" :key="n" :value="n" severity="info" />
+                </div>
+            </div>
+        </Dialog>
+        <Dialog
             v-model:visible="showExportar"
             modal
             :draggable="false"
@@ -831,6 +864,34 @@ export default {
     display: flex;
     gap: 4px;
     flex-wrap: wrap;
+}
+.objetosCell {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    width: 100%;
+    max-width: 300px;
+    padding: 4px;
+    border: none;
+    border-radius: 6px;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+}
+.objetosCell:hover {
+    background: rgba(0, 0, 0, 0.06);
+}
+.objetoChip {
+    min-width: 0;
+    max-width: 130px;
+}
+.objetoNome {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.objetoMais {
+    flex-shrink: 0;
 }
 .exportBox {
     display: flex;

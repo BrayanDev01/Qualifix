@@ -16,6 +16,7 @@ export const TIPOS_CAMPO = [
     { label: 'Conforme / Não conforme', value: 'conformidade', icon: 'pi pi-check-square', avaliado: true },
     { label: 'Seleção (lista)', value: 'select', icon: 'pi pi-list', avaliado: true },
     { label: 'Número (faixa)', value: 'numero', icon: 'pi pi-hashtag', avaliado: true },
+    { label: 'Quantidade', value: 'quantidade', icon: 'pi pi-calculator', avaliado: false },
     { label: 'Texto curto', value: 'texto', icon: 'pi pi-pencil', avaliado: false },
     { label: 'Texto longo', value: 'textarea', icon: 'pi pi-align-left', avaliado: false },
     { label: 'Data', value: 'data', icon: 'pi pi-calendar', avaliado: false },
@@ -59,6 +60,8 @@ export const bloqueiaCriticidade = (c) => ['alta', 'media'].includes(normCrit(c)
 
 export const isBloqueado = (status) => status === STATUS_EXEC.P1_BLOQ || status === STATUS_EXEC.P2_BLOQ;
 export const tipoAvaliado = (tipo) => !!TIPOS_CAMPO.find((t) => t.value === tipo)?.avaliado;
+/** Tipos que só registram um dado: nunca pedem nem aceitam foto. */
+export const tipoSemFoto = (tipo) => ['assinatura', 'quantidade'].includes(tipo);
 export const tipoLabel = (tipo) => TIPOS_CAMPO.find((t) => t.value === tipo)?.label ?? tipo;
 export const criticidadeInfo = (v) =>
     CRITICIDADES.find((c) => c.value === normCrit(v)) || { label: '-', value: null, peso: 0, severity: 'info' };
@@ -143,6 +146,7 @@ export function valorLegivel(r) {
     if (vazio(v)) return '-';
     if (r.tipo === 'conformidade') return OPCOES_CONFORMIDADE.find((o) => o.value === v)?.label ?? v;
     if (r.tipo === 'data') return formatDate(v);
+    if (r.tipo === 'quantidade') return Number(v).toLocaleString('pt-BR');
     if (r.tipo === 'numero' && r.unidade) return `${v} ${r.unidade}`;
     return String(v);
 }
@@ -213,7 +217,7 @@ export const isNA = (item, valor) => item.tipo === 'conformidade' && valor === '
 
 /** Foto obrigatória, salvo: N/A (só exige justificativa) ou resposta positiva em item que dispensa foto. */
 export function fotoObrigatoria(item, valor) {
-    if (item.tipo === 'assinatura') return false;
+    if (tipoSemFoto(item.tipo)) return false;
     if (isNA(item, valor)) return false;
     return !(item.dispensaFotoSeConforme && respostaPositiva(item, valor));
 }
