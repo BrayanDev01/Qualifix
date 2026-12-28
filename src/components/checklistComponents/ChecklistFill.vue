@@ -13,6 +13,7 @@ import {
     normCrit,
     planoLabel,
     prazoInfo,
+    respostaPositiva,
     resultadoSeverity,
     statusPlanoSeverity,
     tipoAvaliado,
@@ -237,6 +238,9 @@ export default {
         },
         isNA(r) {
             return isNA(r, r.valor);
+        },
+        isPositiva(r) {
+            return respostaPositiva(r, r.valor);
         },
         precisaFoto(r) {
             return !r.plano && fotoObrigatoria(r, r.valor);
@@ -608,7 +612,7 @@ export default {
                             <i v-if="uploading[r.id]" class="pi pi-spin pi-spinner"></i>
                             <small v-if="precisaFoto(r) && !r.evidencias.length" class="req">Foto obrigatória</small>
                             <small v-else-if="isNA(r) && !r.evidencias.length" class="hint">N/A — foto opcional, justificativa obrigatória</small>
-                            <small v-else-if="!precisaFoto(r) && !r.evidencias.length" class="hint">Resposta positiva — foto dispensada</small>
+                            <small v-else-if="isPositiva(r) && !r.evidencias.length" class="hint">Resposta positiva — foto dispensada</small>
                         </div>
                         <EvidenceGallery v-if="r.evidencias.length" :files="r.evidencias" removable @remove="removerFoto(r, $event)" />
                     </div>

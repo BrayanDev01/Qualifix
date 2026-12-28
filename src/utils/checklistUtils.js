@@ -62,6 +62,8 @@ export const isBloqueado = (status) => status === STATUS_EXEC.P1_BLOQ || status 
 export const tipoAvaliado = (tipo) => !!TIPOS_CAMPO.find((t) => t.value === tipo)?.avaliado;
 /** Tipos que só registram um dado: nunca pedem nem aceitam foto. */
 export const tipoSemFoto = (tipo) => ['assinatura', 'quantidade'].includes(tipo);
+/** Tipos em que a foto é opcional: só o preenchimento do campo pode ser obrigatório. */
+export const tipoFotoOpcional = (tipo) => ['data', 'texto'].includes(tipo);
 export const tipoLabel = (tipo) => TIPOS_CAMPO.find((t) => t.value === tipo)?.label ?? tipo;
 export const criticidadeInfo = (v) =>
     CRITICIDADES.find((c) => c.value === normCrit(v)) || { label: '-', value: null, peso: 0, severity: 'info' };
@@ -215,9 +217,9 @@ export function respostaPositiva(item, valor) {
 
 export const isNA = (item, valor) => item.tipo === 'conformidade' && valor === 'na';
 
-/** Foto obrigatória, salvo: N/A (só exige justificativa) ou resposta positiva em item que dispensa foto. */
+/** Foto obrigatória, salvo: Data e Texto curto, N/A (só exige justificativa) ou resposta positiva em item que dispensa foto. */
 export function fotoObrigatoria(item, valor) {
-    if (tipoSemFoto(item.tipo)) return false;
+    if (tipoSemFoto(item.tipo) || tipoFotoOpcional(item.tipo)) return false;
     if (isNA(item, valor)) return false;
     return !(item.dispensaFotoSeConforme && respostaPositiva(item, valor));
 }
