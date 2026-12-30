@@ -8,6 +8,7 @@ import {
     prazoInfo,
     formatDate,
     isQualidade,
+    passoLabel,
     statusPlanoSeverity,
 } from '../../utils/checklistUtils.js';
 import EvidenceGallery from './EvidenceGallery.vue';
@@ -25,6 +26,9 @@ export default {
             form: null,
             saving: false,
             uploading: false,
+            uploadingOS: false,
+            salvandoOS: false,
+            osSalva: '', // número + links já gravados, para saber se há algo a salvar
             fotosSalvas: [], // links do DEPOIS que já podem estar gravados na NC
             fotosParaApagar: [], // removidas da tela; só saem do servidor depois de salvar
             reprovando: false,
@@ -41,6 +45,13 @@ export default {
     computed: {
         editavel() {
             return [STATUS_PLANO.ABERTO, STATUS_PLANO.REPROVADO].includes(this.form?.status);
+        },
+        /** a OS pode ser registrada até a NC ser aprovada, mesmo depois de tratada */
+        osEditavel() {
+            return !!this.form && this.form.status !== STATUS_PLANO.APROVADO;
+        },
+        osAlterada() {
+            return !!this.form && this.chaveOS() !== this.osSalva;
         },
         podeAvaliar() {
             return this.form?.status === STATUS_PLANO.AGUARDANDO && isQualidade(this.userInfos);
@@ -60,8 +71,9 @@ export default {
         visible(v) {
             if (!v || !this.plan) return;
             const p = JSON.parse(JSON.stringify(this.plan));
-            this.form = { ...p, evidenciaAntes: p.evidenciaAntes || [], evidenciaDepois: p.evidenciaDepois || [], comentarioDepois: p.comentarioDepois || '' };
-            this.fotosSalvas = this.form.evidenciaDepois.map((f) => f.url);
+            this.form = { ...p, evidenciaAntes: p.evidenciaAntes || [], evidenciaDepois: p.evidenciaDepois || [], comentarioDepois: p.comentarioDepois || '', numeroOS: p.numeroOS || '', evidenciaOS: p.evidenciaOS || [] };
+            this.osSalva = this.chaveOS();
+            this.fotosSalvas = [...this.form.evidenciaDepois, ...this.form.evidenciaOS].map((f) => f.url);
             this.fotosParaApagar = [];
             this.reprovando = false;
             this.motivo = '';
@@ -71,6 +83,7 @@ export default {
     methods: {
         bloqueiaCriticidade,
         criticidadeInfo,
+        passoLabel,
         planoLabel,
         prazoInfo,
         formatDate,
@@ -84,6 +97,51 @@ export default {
                 this.$toast.add({ severity: 'error', summary: 'Erro', detail: apiError(error, 'Falha ao enviar foto'), life: 4000 });
             } finally {
                 this.uploading = false;
+            }
+        },
+        // ---------------- Abertura de OS ----------------
+        chaveOS() {
+            return JSON.stringify([this.form.numeroOS.trim(), this.form.evidenciaOS.map((f) => f.url)]);
+        },
+        async onUploadOS(event) {
+            this.uploadingOS = true;
+            try {
+                for (const file of event.files) this.form.evidenciaOS.push(await uploadFile(file));
+            } catch (error) {
+                console.log(error);
+                this.$toast.add({ severity: 'error', summary: 'Erro', detail: apiError(error, 'Falha ao enviar a imagem da OS'), life: 4000 });
+            } finally {
+                this.uploadingOS = false;
+            }
+        },
+        removerImagemOS(i) {
+            const [foto] = this.form.evidenciaOS.splice(i, 1);
+            if (!this.fotosSalvas.includes(foto.url)) deleteFile(foto.url, this.$toast);
+        },
+        /** Grava a OS. Devolve false se falhou (quem chamou não deve continuar). */
+        async salvarOS() {
+            if (!this.osAlterada) return true;
+            this.salvandoOS = true;
+            this.fotosSalvas = [...this.fotosSalvas, ...this.form.evidenciaOS.map((f) => f.url)];
+            try {
+                const res = await callFunction('checklistSalvarOS', {
+                    planId: this.form.objectId,
+                    numeroOS: this.form.numeroOS.trim(),
+                    evidenciaOS: this.form.evidenciaOS,
+                });
+                Object.assign(this.form, { ...res, osEm: { __type: 'Date', iso: res.osEm } });
+                this.osSalva = this.chaveOS();
+                this.$toast.add({ severity: 'success', summary: 'OS salva', detail: res.numeroOS ? `OS nº ${res.numeroOS}` : 'Dados da OS salvos', life: 2500 });
+                this.$emit('reGet');
+                return true;
+            } catch (error) {
+                const msg = error?.response?.data?.code === 141 && /invalid function/i.test(error.response.data.error || '')
+                    ? 'A função checklistSalvarOS ainda não foi publicada no servidor.'
+                    : apiError(error);
+                this.$toast.add({ severity: 'error', summary: 'OS não salva', detail: msg, life: 5000 });
+                return false;
+            } finally {
+                this.salvandoOS = false;
             }
         },
         /** Foto recém-enviada é apagada na hora; a que já está gravada na NC, só depois de salvar sem ela. */
@@ -100,6 +158,7 @@ export default {
             this.fotosParaApagar = [];
         },
         async salvarRascunho() {
+            if (!(await this.salvarOS())) return;
             this.saving = true;
             this.marcarFotosSalvas();
             try {
@@ -125,6 +184,7 @@ export default {
                 this.$toast.add({ severity: 'warn', summary: 'Atenção', detail: 'Anexe ao menos uma foto do DEPOIS.', life: 4000 });
                 return;
             }
+            if (!(await this.salvarOS())) return;
             this.saving = true;
             this.marcarFotosSalvas();
             try {
@@ -249,7 +309,7 @@ export default {
         maximizable
         :draggable="false"
         :header="form ? `Não Conformidade ${planoLabel(form)}` : 'Não Conformidade'"
-        :style="{ width: '70vw' }"
+        :style="{ width: '80vw' }"
         :breakpoints="{ '960px': '98vw' }"
     >
         <div v-if="form" class="plan">
@@ -260,7 +320,7 @@ export default {
                 </div>
                 <div class="infoBlock">
                     <span class="infoTitle">Checklist</span>
-                    <span class="infoAnswer">{{ form.checklistName }} — Passo {{ form.passo }}</span>
+                    <span class="infoAnswer">{{ form.checklistName }} — {{ passoLabel(form, form.passo) }}</span>
                 </div>
                 <div class="infoBlock">
                     <span class="infoTitle">Item</span>
@@ -331,7 +391,7 @@ export default {
                 </div>
             </section>
 
-            <div class="grid2">
+            <div class="grid3">
                 <section class="card before">
                     <div class="stepTitle">ANTES</div>
                     <div class="field">
@@ -339,6 +399,41 @@ export default {
                         <p class="desc">{{ form.descricaoProblema || '—' }}</p>
                     </div>
                     <EvidenceGallery :files="form.evidenciaAntes" />
+                </section>
+
+                <section class="card os">
+                    <div class="stepTitle">ABERTURA DE OS</div>
+                    <div class="field">
+                        <label class="infoTitle" for="ncNumeroOS">Nº da OS</label>
+                        <InputText v-if="osEditavel" id="ncNumeroOS" v-model="form.numeroOS" maxlength="60" placeholder="Informe o número da OS" />
+                        <p v-else class="desc">{{ form.numeroOS || '—' }}</p>
+                    </div>
+                    <div v-if="osEditavel" class="inline">
+                        <FileUpload
+                            mode="basic"
+                            :auto="true"
+                            customUpload
+                            multiple
+                            accept="image/*"
+                            :maxFileSize="15000000"
+                            chooseLabel="Print ou foto da OS"
+                            :disabled="uploadingOS"
+                            @uploader="onUploadOS"
+                        />
+                        <i v-if="uploadingOS" class="pi pi-spin pi-spinner"></i>
+                    </div>
+                    <EvidenceGallery :files="form.evidenciaOS" :removable="osEditavel" @remove="removerImagemOS($event)" />
+                    <small v-if="form.osPor" class="hint">Registrada por {{ form.osPor }} em {{ formatDate(form.osEm, true) }}</small>
+                    <Button
+                        v-if="osEditavel && osAlterada"
+                        label="Salvar OS"
+                        icon="pi pi-save"
+                        size="small"
+                        class="acceptButton"
+                        :loading="salvandoOS"
+                        :disabled="uploadingOS"
+                        @click="salvarOS"
+                    />
                 </section>
 
                 <section class="card after">
@@ -538,9 +633,9 @@ export default {
 .banner.danger { background: #fef2f2; color: #991b1b; }
 .banner.success { background: #f0fdf4; color: #166534; }
 .banner.warning { background: #fffbeb; color: #92400e; }
-.grid2 {
+.grid3 {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 16px;
 }
 .card {
@@ -557,6 +652,7 @@ export default {
     justify-content: space-between;
 }
 .card.before { border-top: 6px solid #ef4444; }
+.card.os { border-top: 6px solid #3b82f6; }
 .card.after { border-top: 6px solid #22c55e; }
 .stepTitle {
     font-size: large;
@@ -609,7 +705,7 @@ export default {
     border: 1px solid #dc2626;
     color: #dc2626;
 }
-@media (max-width: 800px) {
-    .grid2 { grid-template-columns: 1fr; }
+@media (max-width: 1100px) {
+    .grid3 { grid-template-columns: 1fr; }
 }
 </style>

@@ -7,29 +7,32 @@ import {
     planoLabel,
     prazoInfo,
     formatDate,
+    formatDuracao,
     isBloqueado,
     resultadoSeverity,
     statusPlanoSeverity,
     statusSeverity,
-    tipoAvaliado,
+    itemAvaliado,
     valorLegivel,
     assinaturasArquivos,
 } from '../../utils/checklistUtils.js';
 import EvidenceGallery from './EvidenceGallery.vue';
+import VisualizadorImagem from './VisualizadorImagem.vue';
 
 export default {
-    components: { EvidenceGallery },
+    components: { EvidenceGallery, VisualizadorImagem },
     props: {
         visible: Boolean,
         execution: { type: Object, default: null },
     },
     emits: ['update:visible', 'openPlan', 'realizarPasso2', 'solicitarLiberacao', 'assinarLiberacao', 'exportar'],
     data() {
-        return { planos: [], loadingPlanos: false };
+        return { planos: [], loadingPlanos: false, assinaturas: [], assinaturaAberta: null };
     },
     computed: {
         passos() {
             const e = this.execution || {};
+            if (e.unico) return [{ n: 1, nome: 'Checklist único', dados: e.passo1 }];
             return [
                 { n: 1, nome: 'Chegada', dados: e.passo1 },
                 { n: 2, nome: 'Saída', dados: e.passo2 },
@@ -64,12 +67,17 @@ export default {
         planoLabel,
         prazoInfo,
         formatDate,
+        formatDuracao,
         resultadoSeverity,
         statusSeverity,
         statusPlanoSeverity,
         valorLegivel,
         assinaturasArquivos,
-        isAvaliado: tipoAvaliado,
+        isAvaliado: itemAvaliado,
+        ampliarAssinatura(lista, i) {
+            this.assinaturas = lista.map((a) => ({ src: a.url, titulo: `Assinatura de ${a.nome}` }));
+            this.assinaturaAberta = i;
+        },
         async getPlanos() {
             this.loadingPlanos = true;
             try {
@@ -155,14 +163,14 @@ export default {
                         <b>Liberação com pendência aguardando assinatura</b> de {{ lp.gestorNome }} ({{ lp.gestorEmail }}).<br />
                         Solicitado por {{ lp.solicitadoPor }} em {{ formatDate(lp.solicitadoEm, true) }} — "{{ lp.justificativa }}"
                     </template>
-                    <template v-else-if="lp.status === 'Assinada' && Number(lp.passo) === 1">
+                    <template v-else-if="lp.status === 'Assinada' && Number(lp.passo) === 1 && !execution.unico">
                         <b>Passo 1 liberado pelo Gestor</b> — assinado por {{ lp.assinadoPor }} em {{ formatDate(lp.assinadoEm, true) }}.
                         O passo 2 é feito normalmente; as NCs do passo 1 entram travadas e não bloqueiam de novo.<br />
                         Justificativa: "{{ lp.justificativa }}" ({{ lp.pendentes }} pendência(s) no passo 1)
                     </template>
                     <template v-else-if="lp.status === 'Assinada'">
                         <b>Liberado pelo Gestor</b> — assinado por {{ lp.assinadoPor }} em {{ formatDate(lp.assinadoEm, true) }}.<br />
-                        Justificativa: "{{ lp.justificativa }}" ({{ lp.pendentes }} pendência(s) no passo {{ lp.passo }})
+                        Justificativa: "{{ lp.justificativa }}" ({{ lp.pendentes }} pendência(s){{ execution.unico ? '' : ` no passo ${lp.passo}` }})
                     </template>
                     <template v-else-if="lp.status === 'Recusada'">
                         <b>Liberação recusada</b> por {{ lp.recusadoPor }}: "{{ lp.motivoRecusa }}"
@@ -191,12 +199,12 @@ export default {
                 </div>
             </div>
 
-            <!-- Os dois passos lado a lado -->
-            <div class="passos">
+            <!-- Os dois passos lado a lado (ou só um, no Checklist Único) -->
+            <div class="passos" :class="{ unico: execution.unico }">
                 <div v-for="p in passos" :key="p.n" class="passoCard" :class="{ locked: !p.dados }">
                     <div class="passoHead">
-                        <span class="step">{{ p.n }}</span>
-                        <span class="passoTitle">Passo {{ p.n }} — {{ p.nome }}</span>
+                        <span v-if="!execution.unico" class="step">{{ p.n }}</span>
+                        <span class="passoTitle">{{ execution.unico ? p.nome : `Passo ${p.n} — ${p.nome}` }}</span>
                         <Tag v-if="p.dados" :value="p.dados.resultado" :severity="resultadoSeverity(p.dados.resultado)" />
                     </div>
 
@@ -205,6 +213,11 @@ export default {
                             <span class="infoTitle">Executado por</span><span>{{ p.dados.executadoPor }}</span>
                             <span class="infoTitle">Localidade</span><span>{{ p.dados.localidade }}</span>
                             <span class="infoTitle">Data</span><span>{{ formatDate(p.dados.data, true) }}</span>
+                            <template v-if="p.dados.inicio">
+                                <span class="infoTitle">Início</span><span>{{ formatDate(p.dados.inicio, true) }}</span>
+                                <span class="infoTitle">Fim</span><span>{{ formatDate(p.dados.fim, true) }}</span>
+                                <span class="infoTitle">Tempo de execução</span><b>{{ formatDuracao(p.dados.duracaoSegundos) }}</b>
+                            </template>
                             <span class="infoTitle">NCs já existentes</span><span>{{ p.dados.planosVinculados || 0 }}</span>
                             <span class="infoTitle">Não conformidades</span>
                             <span class="tags">
@@ -251,11 +264,11 @@ export default {
             <!-- Comparação item a item -->
             <div class="card">
                 <div class="subTitle">Respostas</div>
-                <div class="cmpTable">
+                <div class="cmpTable" :class="{ unico: execution.unico }">
                     <div class="cmpRow cmpHead">
                         <span>Item</span>
-                        <span>Passo 1 — Chegada</span>
-                        <span>Passo 2 — Saída</span>
+                        <span>{{ execution.unico ? 'Resposta' : 'Passo 1 — Chegada' }}</span>
+                        <span v-if="!execution.unico">Passo 2 — Saída</span>
                     </div>
                     <div v-for="(row, i) in comparacao" :key="row.item.id" class="cmpRow">
                         <div class="cmpItem">
@@ -263,14 +276,14 @@ export default {
                             <div>
                                 <div>{{ row.item.label }}</div>
                                 <Tag
-                                    v-if="isAvaliado(row.item.tipo)"
+                                    v-if="isAvaliado(row.item)"
                                     :value="criticidadeInfo(row.item.criticidade).label"
                                     :severity="criticidadeInfo(row.item.criticidade).severity"
                                     class="smallTag"
                                 />
                             </div>
                         </div>
-                        <div v-for="(r, k) in [row.p1, row.p2]" :key="k" class="cmpCell" :class="{ nc: r?.naoConforme, ncAlta: r?.naoConforme && r?.criticidade === 'alta' }">
+                        <div v-for="(r, k) in execution.unico ? [row.p1] : [row.p1, row.p2]" :key="k" class="cmpCell" :class="{ nc: r?.naoConforme, ncAlta: r?.naoConforme && r?.criticidade === 'alta' }">
                             <template v-if="r">
                                 <strong>{{ valorLegivel(r) }}</strong>
                                 <Tag v-if="r.planoId" :value="`Plano ${planoLabel(r)}`" severity="secondary" class="smallTag" />
@@ -278,8 +291,8 @@ export default {
                                 <div v-if="r.obs" class="cellObs">{{ r.obs }}</div>
                                 <EvidenceGallery v-if="r.evidencias?.length" :files="r.evidencias" />
                                 <div v-if="r.tipo === 'assinatura' && r.valor?.length" class="assinaturasView">
-                                    <div v-for="a in r.valor" :key="a.url" class="assView">
-                                        <img :src="a.url" :alt="`Assinatura de ${a.nome}`" />
+                                    <div v-for="(a, j) in r.valor" :key="a.url" class="assView">
+                                        <img :src="a.url" :alt="`Assinatura de ${a.nome}`" title="Ver em tela cheia" style="cursor: zoom-in" @click="ampliarAssinatura(r.valor, j)" />
                                         <small>{{ a.nome }}</small>
                                     </div>
                                 </div>
@@ -296,6 +309,7 @@ export default {
                     <span class="hint">{{ formatDate(h.em, true) }}</span> — <b>{{ h.por }}</b>: {{ h.acao }}
                 </div>
             </details>
+            <VisualizadorImagem v-model:indice="assinaturaAberta" :imagens="assinaturas" />
         </div>
     </Dialog>
 </template>
@@ -521,9 +535,13 @@ export default {
     color: #b45309;
     font-weight: bold;
 }
+/* Checklist Único: não há passo 2 */
+.passos.unico { grid-template-columns: 1fr; }
+.cmpTable.unico .cmpRow { grid-template-columns: 1fr 1fr; }
 @media (max-width: 900px) {
     .passos { grid-template-columns: 1fr; }
-    .cmpRow { grid-template-columns: 1fr; }
+    .cmpRow,
+    .cmpTable.unico .cmpRow { grid-template-columns: 1fr; }
     .cmpHead { display: none; }
 }
 </style>

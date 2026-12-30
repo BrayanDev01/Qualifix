@@ -4,8 +4,10 @@
  * v-model = lista [{ nome, url, name, type, em }]
  */
 import { apiError, uploadFile } from '../../services/checklistApi.js';
+import VisualizadorImagem from './VisualizadorImagem.vue';
 
 export default {
+    components: { VisualizadorImagem },
     props: {
         modelValue: { type: Array, default: () => [] },
         disabled: { type: Boolean, default: false },
@@ -18,11 +20,15 @@ export default {
             temTraco: false,
             enviando: false,
             ultimo: null,
+            aberta: null, // assinatura em tela cheia
         };
     },
     computed: {
         lista() {
             return Array.isArray(this.modelValue) ? this.modelValue : [];
+        },
+        imagens() {
+            return this.lista.map((a) => ({ src: a.url, titulo: `Assinatura de ${a.nome}` }));
         },
     },
     mounted() {
@@ -131,13 +137,14 @@ export default {
     <div class="assinaturas">
         <div v-if="lista.length" class="coletadas">
             <div v-for="(a, i) in lista" :key="a.url" class="assinatura">
-                <img :src="a.url" :alt="`Assinatura de ${a.nome}`" />
+                <img :src="a.url" :alt="`Assinatura de ${a.nome}`" title="Ver em tela cheia" style="cursor: zoom-in" @click="aberta = i" />
                 <div class="assNome">{{ a.nome }}</div>
                 <small class="hint">{{ dataHora(a.em) }}</small>
                 <button v-if="!disabled" type="button" class="removeBtn" title="Remover" @click="remover(i)">
                     <i class="pi pi-times"></i>
                 </button>
             </div>
+            <VisualizadorImagem v-model:indice="aberta" :imagens="imagens" />
         </div>
 
         <div v-if="!disabled" class="nova">

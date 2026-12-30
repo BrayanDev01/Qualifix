@@ -1,6 +1,6 @@
 <script>
 import { ptCheckbox, ptSwitch } from '../../utils/checklistUtils.js';
-import { apiError, create, list, remove, update } from '../../services/checklistApi.js';
+import { apiError, create, list, update } from '../../services/checklistApi.js';
 import InputSwitch from 'primevue/inputswitch';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -88,16 +88,6 @@ export default {
             } catch (error) {
                 this.erro(error);
                 this.load();
-            }
-        },
-        async excluir(className, item) {
-            if (!window.confirm(`Excluir "${item.nome}"? Checklists já feitos continuam com o nome gravado.`)) return;
-            try {
-                await remove(className, item.objectId);
-                this.ok('Excluído');
-                this.load();
-            } catch (error) {
-                this.erro(error);
             }
         },
 

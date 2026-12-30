@@ -1,6 +1,6 @@
 <script>
 import { apiError, create, deleteFile, list, update, uploadFile } from '../../services/checklistApi.js';
-import { CATEGORIAS_CHECKLIST, CRITICIDADES, TIPOS_CAMPO, normCrit, nomeUsuario, tipoAvaliado, uid, ptCheckbox, ptSwitch } from '../../utils/checklistUtils.js';
+import { CATEGORIAS_CHECKLIST, CRITICIDADES, OPCOES_SIM_NAO, TIPOS_CAMPO, normCrit, nomeUsuario, itemAvaliado, tipoAvaliado, uid, ptCheckbox, ptSwitch } from '../../utils/checklistUtils.js';
 import EvidenceGallery from './EvidenceGallery.vue';
 import SelectButton from 'primevue/selectbutton';
 import MultiSelect from 'primevue/multiselect';
@@ -10,7 +10,7 @@ import InputSwitch from 'primevue/inputswitch';
 const MSG_SAIR = 'Você vai perder as alterações feitas neste checklist.\n\nDeseja realmente sair?';
 
 function emptyForm() {
-    return { objectId: null, name: '', categoria: null, objetosIds: [], descricao: '', limiteCritico: 0, ativo: true, items: [] };
+    return { objectId: null, name: '', categoria: null, objetosIds: [], descricao: '', limiteCritico: 0, ativo: true, unico: false, perguntaGeralId: null, semFotoQuando: null, items: [] };
 }
 
 export default {
@@ -27,14 +27,30 @@ export default {
             criticidades: CRITICIDADES,
             tiposCampo: TIPOS_CAMPO,
             categorias: CATEGORIAS_CHECKLIST,
+            opcoesSimNao: OPCOES_SIM_NAO,
+            opcoesRespostaNC: [
+                { label: 'Não', value: 'nao' },
+                { label: 'Sim', value: 'sim' },
+                { label: 'Nenhuma', value: null },
+            ],
             objetosOptions: [],
             uploadingRef: {},
             refsNovas: [], // fotos enviadas agora e ainda não salvas em nenhum roteiro
             snapshot: '',
+            geralCarregada: null, // pergunta geral que veio do roteiro aberto para edição
             saving: false,
         };
     },
     computed: {
+        /** só perguntas Sim / Não podem ser a pergunta geral */
+        perguntasGerais() {
+            return this.form.items
+                .map((i, idx) => ({ id: i.id, tipo: i.tipo, rotulo: `${idx + 1}. ${i.label.trim() || '(sem pergunta)'}` }))
+                .filter((i) => i.tipo === 'sim_nao');
+        },
+        perguntaGeral() {
+            return this.form.items.find((i) => i.id === this.form.perguntaGeralId && i.tipo === 'sim_nao') || null;
+        },
         pontuacaoMaxima() {
             return this.form.items
                 .filter((i) => tipoAvaliado(i.tipo))
@@ -42,6 +58,11 @@ export default {
         },
     },
     watch: {
+        // trocou a pergunta: a resposta precisa ser escolhida de novo, porque o sentido pode ser outro
+        'form.perguntaGeralId'(id, antes) {
+            if (antes !== undefined && id !== this.geralCarregada) this.form.semFotoQuando = null;
+            this.geralCarregada = null;
+        },
         async visible(v) {
             if (!v) {
                 document.removeEventListener('keydown', this.onKeydown);
@@ -52,6 +73,7 @@ export default {
             this.refsNovas = [];
             if (this.template) {
                 const t = JSON.parse(JSON.stringify(this.template));
+                const geral = (t.items || []).find((i) => i.perguntaGeral && i.tipo === 'sim_nao');
                 this.form = {
                     objectId: t.objectId,
                     name: t.name || '',
@@ -60,6 +82,9 @@ export default {
                     descricao: t.descricao || '',
                     limiteCritico: t.limiteCritico || 0,
                     ativo: t.ativo !== false,
+                    unico: t.unico === true,
+                    perguntaGeralId: geral?.id || null,
+                    semFotoQuando: geral ? geral.semFotoQuando || (geral.respostaNC === 'sim' ? 'nao' : 'sim') : null,
                     items: (t.items || []).map((i) => ({
                         ...this.novoItem(i.tipo),
                         ...i,
@@ -69,6 +94,7 @@ export default {
             } else {
                 this.form = emptyForm();
             }
+            this.geralCarregada = this.form.perguntaGeralId;
             this.snapshot = JSON.stringify(this.form);
         },
     },
@@ -76,6 +102,17 @@ export default {
         ptCheckbox,
         ptSwitch,
         isAvaliado: tipoAvaliado,
+        ehGeral(item) {
+            return this.perguntaGeral?.id === item.id;
+        },
+        /** só existe uma pergunta geral: marcar outra desmarca a anterior */
+        marcarGeral(item, marcada) {
+            this.form.perguntaGeralId = marcada ? item.id : null;
+        },
+        /** a pergunta geral só decide sobre as fotos: nunca abre NC nem tem criticidade */
+        abreNC(item) {
+            return itemAvaliado(item) && !this.ehGeral(item);
+        },
         async getObjetos() {
             try {
                 this.objetosOptions = await list('ChecklistObjeto', { where: JSON.stringify({ ativo: { $ne: false } }), order: 'nome' });
@@ -100,6 +137,7 @@ export default {
                 max: null,
                 unidade: '',
                 minAssinaturas: 1,
+                respostaNC: 'nao', // só no tipo Sim / Não
             };
         },
         async onUploadReferencia(event, item) {
@@ -152,6 +190,7 @@ export default {
             if (!this.form.categoria) return 'Selecione a categoria do checklist.';
             if (!this.form.objetosIds.length) return 'Selecione em quais embarcações/objetos o checklist pode ser usado.';
             if (!this.form.items.length) return 'Adicione pelo menos um item.';
+            if (this.perguntaGeral && !this.form.semFotoQuando) return `No item ${this.form.items.indexOf(this.perguntaGeral) + 1} (pergunta geral), escolha com qual resposta as fotos deixam de ser necessárias.`;
             for (const [idx, item] of this.form.items.entries()) {
                 const n = idx + 1;
                 if (!item.label.trim()) return `O item ${n} está sem pergunta.`;
@@ -172,12 +211,14 @@ export default {
                 id: item.id,
                 label: item.label.trim(),
                 tipo: item.tipo,
-                criticidade: tipoAvaliado(item.tipo) ? item.criticidade : null,
+                criticidade: this.abreNC(item) ? item.criticidade : null,
                 obrigatorio: !!item.obrigatorio,
-                dispensaFotoSeConforme: tipoAvaliado(item.tipo) ? !!item.dispensaFotoSeConforme : false,
+                dispensaFotoSeConforme: tipoAvaliado(item.tipo) && !this.ehGeral(item) ? !!item.dispensaFotoSeConforme : false,
                 fotoReferencia: item.tipo === 'quantidade' ? [] : item.fotoReferencia || [],
                 ajuda: (item.ajuda || '').trim(),
             };
+            if (item.tipo === 'sim_nao') base.respostaNC = item.respostaNC || null;
+            if (this.ehGeral(item)) Object.assign(base, { perguntaGeral: true, semFotoQuando: this.form.semFotoQuando, respostaNC: null });
             if (item.tipo === 'select') {
                 base.opcoes = item.opcoes
                     .filter((o) => o.label.trim())
@@ -210,6 +251,7 @@ export default {
                 objetos,
                 descricao: this.form.descricao.trim(),
                 ativo: this.form.ativo,
+                unico: this.form.unico,
                 items: this.form.items.map(this.limparItem),
             };
             try {
@@ -306,6 +348,10 @@ export default {
                     <InputSwitch v-model="form.ativo" inputId="tplAtivo" :binary="true" />
                     <label for="tplAtivo">Checklist ativo (disponível para a operação)</label>
                 </div>
+                <div class="inline">
+                    <InputSwitch v-model="form.unico" inputId="tplUnico" />
+                    <label for="tplUnico">Checklist Único <span class="hint">— feito uma vez só, sem passo 1 e passo 2. Continua abrindo não conformidades normalmente.</span></label>
+                </div>
             </section>
 
             <!-- Itens -->
@@ -319,6 +365,28 @@ export default {
                     </div>
                 </div>
 
+                <div v-if="form.items.length" class="field geralBox">
+                    <label for="tplGeral">Selecionar pergunta para alteração geral (opcional)</label>
+                    <Dropdown
+                        v-model="form.perguntaGeralId"
+                        inputId="tplGeral"
+                        :options="perguntasGerais"
+                        optionLabel="rotulo"
+                        optionValue="id"
+                        placeholder="Nenhuma"
+                        showClear
+                        emptyMessage="Adicione um item do tipo Sim / Não"
+                    />
+                    <span v-if="perguntaGeral && form.semFotoQuando" class="resumoGeral">
+                        Se a resposta for <b>{{ form.semFotoQuando === 'sim' ? 'Sim' : 'Não' }}</b>, nenhum item do checklist exige foto.
+                    </span>
+                    <span v-else-if="perguntaGeral" class="ncLabel">Escolha na própria pergunta com qual resposta as fotos deixam de ser necessárias.</span>
+                    <span class="hint">
+                        Use quando uma resposta impede tirar fotos. Ex.: "A balsa está gaseificada?" → Sim; "A balsa está desgaseificada?" → Não.
+                        A pergunta geral não abre não conformidade e não exige foto.
+                    </span>
+                </div>
+
                 <div v-if="!form.items.length" class="empty">
                     Nenhum item ainda. Use os botões abaixo para adicionar.
                 </div>
@@ -327,11 +395,12 @@ export default {
                     v-for="(item, i) in form.items"
                     :key="item.id"
                     class="itemCard"
-                    :class="isAvaliado(item.tipo) ? 'crit-' + item.criticidade : 'crit-info'"
+                    :class="abreNC(item) ? 'crit-' + item.criticidade : 'crit-info'"
                 >
                     <div class="itemTop">
                         <span class="itemIndex">{{ i + 1 }}</span>
                         <InputText v-model="item.label" placeholder="Pergunta / item a verificar" class="grow" />
+                        <Tag v-if="ehGeral(item)" value="Pergunta geral" icon="pi pi-star" severity="success" />
                         <Dropdown
                             v-model="item.tipo"
                             :options="tiposCampo"
@@ -349,7 +418,7 @@ export default {
                     </div>
 
                     <div class="itemConfig">
-                        <div class="field" v-if="isAvaliado(item.tipo)">
+                        <div class="field" v-if="abreNC(item)">
                             <label>Criticidade</label>
                             <SelectButton
                                 v-model="item.criticidade"
@@ -365,7 +434,7 @@ export default {
                             <Checkbox v-model="item.obrigatorio" :binary="true" :inputId="'obr' + item.id" :pt="ptCheckbox(item.obrigatorio)" />
                             <label :for="'obr' + item.id">Obrigatório</label>
                         </div>
-                        <div class="inline" v-if="isAvaliado(item.tipo)">
+                        <div class="inline" v-if="isAvaliado(item.tipo) && !ehGeral(item)">
                             <Checkbox
                                 v-model="item.dispensaFotoSeConforme"
                                 :binary="true"
@@ -374,6 +443,43 @@ export default {
                             />
                             <label :for="'df' + item.id">Não exigir foto quando a resposta for positiva</label>
                         </div>
+                    </div>
+
+                    <!-- Config: sim / não -->
+                    <div v-if="item.tipo === 'sim_nao'" class="inline">
+                        <InputSwitch :modelValue="ehGeral(item)" :inputId="'geral' + item.id" @update:modelValue="marcarGeral(item, $event)" />
+                        <label :for="'geral' + item.id">
+                            Pergunta geral <span class="hint">— a resposta define se as fotos do resto do checklist são necessárias. Não abre não conformidade.</span>
+                        </label>
+                    </div>
+                    <div v-if="ehGeral(item)" class="subConfig">
+                        <label>Com qual resposta as fotos <b>deixam de ser necessárias</b> no resto do checklist? *</label>
+                        <SelectButton
+                            v-model="form.semFotoQuando"
+                            :options="opcoesSimNao"
+                            optionLabel="label"
+                            optionValue="value"
+                            :allowEmpty="false"
+                        />
+                        <span v-if="form.semFotoQuando" class="resumoGeral">
+                            Respondeu <b>{{ form.semFotoQuando === 'sim' ? 'Sim' : 'Não' }}</b>: nenhum item exige foto, nem os não conformes.
+                            Respondeu <b>{{ form.semFotoQuando === 'sim' ? 'Não' : 'Sim' }}</b>: cada item segue a sua própria regra de foto.
+                        </span>
+                        <span v-else class="hint">Ex.: "A balsa está gaseificada?" → Sim; "A balsa está desgaseificada?" → Não.</span>
+                    </div>
+                    <div v-else-if="item.tipo === 'sim_nao'" class="subConfig">
+                        <label>Qual resposta abre <b>não conformidade</b>?</label>
+                        <SelectButton
+                            v-model="item.respostaNC"
+                            :options="opcoesRespostaNC"
+                            optionLabel="label"
+                            optionValue="value"
+                            :allowEmpty="false"
+                        />
+                        <span class="hint">
+                            O operador escolhe entre <b>Sim</b> e <b>Não</b>, sem N/A.
+                            {{ item.respostaNC ? `Resposta positiva: "${item.respostaNC === 'nao' ? 'Sim' : 'Não'}".` : 'Só registra a resposta, sem abrir NC. Resposta positiva: "Sim".' }}
+                        </span>
                     </div>
 
                     <!-- Config: select -->
@@ -555,6 +661,15 @@ export default {
 .crit-media { border-left-color: #f59e0b; }
 .crit-alta { border-left-color: #ef4444; }
 .crit-info { border-left-color: #9ca3af; }
+.geralBox {
+    background: #f8f8f8;
+    border-radius: 8px;
+    padding: 10px;
+}
+.resumoGeral {
+    font-size: 0.9rem;
+    color: #166534;
+}
 .itemTop {
     display: flex;
     align-items: center;

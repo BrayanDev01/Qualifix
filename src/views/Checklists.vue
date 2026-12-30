@@ -9,9 +9,11 @@ import CadastrosChecklist from '../components/checklistComponents/CadastrosCheck
 import { imprimirRelatorio, montarRelatorioHtml } from '../utils/checklistRelatorio.js';
 import { FilterMatchMode } from 'primevue/api';
 import SelectButton from 'primevue/selectbutton';
-import { apiError, callFunction, count, get, list, pointer, remove, update } from '../services/checklistApi.js';
+import MultiSelect from 'primevue/multiselect';
+import { apiError, get, list, pointer, update } from '../services/checklistApi.js';
 import {
     CATEGORIAS_CHECKLIST,
+    CRITICIDADES,
     STATUS_EXEC,
     STATUS_PLANO,
     criticidadeInfo,
@@ -27,6 +29,18 @@ import {
     tipoAvaliado,
 } from '../utils/checklistUtils.js';
 
+/** "Todas" / lista vazia = sem filtro. A tela abre mostrando só as NCs pendentes. */
+const filtrosNCPadrao = () => ({
+    status: 'Pendentes',
+    responsavel: 'Todas',
+    periodo: null, // [início, fim] da data de abertura
+    executores: [],
+    objetos: [],
+    localidades: [],
+    checklists: [],
+    criticidades: [],
+});
+
 export default {
     components: {
         MenuBar,
@@ -37,6 +51,7 @@ export default {
         LiberacaoPendenciaDialog,
         CadastrosChecklist,
         SelectButton,
+        MultiSelect,
     },
     data() {
         return {
@@ -52,8 +67,10 @@ export default {
 
             filtroCategoria: 'Todos',
             opcoesCategoria: ['Todos', ...CATEGORIAS_CHECKLIST],
-            filtroPlano: 'Pendentes',
-            filtroResponsavel: 'Todas',
+            filtrosNC: filtrosNCPadrao(),
+            formFiltrosNC: filtrosNCPadrao(), // o que está no dialog, antes de aplicar
+            showFiltrosNC: false,
+            criticidades: CRITICIDADES,
             opcoesFiltroResponsavel: ['Todas', 'Só as minhas', 'Sem responsável'],
             opcoesFiltroPlano: ['Pendentes', 'Aguardando aprovação', 'Aprovadas', 'Todas'],
 
@@ -75,8 +92,10 @@ export default {
             showActionPlan: false,
             planForEdit: null,
             showLiberacao: false,
+            selecionando: false, // aba Realizados: escolhendo vários para baixar
+            selecionados: [],
             showExportar: false,
-            exportExecution: null,
+            exportExecutions: [],
             exportando: false,
             liberacaoMode: 'solicitar',
             liberacaoExecution: null,
@@ -91,25 +110,52 @@ export default {
             if (this.filtroCategoria === 'Todos') return base;
             return base.filter((t) => t.categoria === this.filtroCategoria);
         },
+        /** listas do dialog de filtros, montadas a partir das próprias NCs */
+        opcoesNC() {
+            const valores = (fn) =>
+                [...new Set(this.actionPlans.map(fn).filter((v) => v && v !== '-'))].sort((a, b) => a.localeCompare(b, 'pt-BR'));
+            return {
+                executores: valores(this.executorNC),
+                objetos: valores((p) => p.objeto),
+                localidades: valores(this.localidadeNC),
+                checklists: valores((p) => p.checklistName),
+            };
+        },
         planosFiltrados() {
-            let lista;
-            switch (this.filtroPlano) {
-                case 'Pendentes':
-                    lista = this.actionPlans.filter((p) => p.status !== STATUS_PLANO.APROVADO);
-                    break;
-                case 'Aguardando aprovação':
-                    lista = this.actionPlans.filter((p) => p.status === STATUS_PLANO.AGUARDANDO);
-                    break;
-                case 'Aprovadas':
-                    lista = this.actionPlans.filter((p) => p.status === STATUS_PLANO.APROVADO);
-                    break;
-                default:
-                    lista = this.actionPlans;
+            const f = this.filtrosNC;
+            const [de, ate] = this.limitesPeriodo(f.periodo);
+            const contem = (lista, valor) => !lista.length || lista.includes(valor);
+            return this.actionPlans.filter((p) => {
+                if (f.status === 'Pendentes' && p.status === STATUS_PLANO.APROVADO) return false;
+                if (f.status === 'Aguardando aprovação' && p.status !== STATUS_PLANO.AGUARDANDO) return false;
+                if (f.status === 'Aprovadas' && p.status !== STATUS_PLANO.APROVADO) return false;
+                if (f.responsavel === 'Só as minhas' && (!p.responsavel?.objectId || p.responsavel.objectId !== this.userInfos?.objectId)) return false;
+                if (f.responsavel === 'Sem responsável' && p.responsavel?.objectId) return false;
+                const aberta = new Date(p.createdAt);
+                if ((de && aberta < de) || (ate && aberta > ate)) return false;
+                return (
+                    contem(f.executores, this.executorNC(p)) &&
+                    contem(f.objetos, p.objeto) &&
+                    contem(f.localidades, this.localidadeNC(p)) &&
+                    contem(f.checklists, p.checklistName) &&
+                    contem(f.criticidades, criticidadeInfo(p.criticidade).value)
+                );
+            });
+        },
+        /** filtros em uso, mostrados como etiquetas acima da tabela (o X remove só aquele) */
+        filtrosAtivosNC() {
+            const f = this.filtrosNC;
+            const lista = [];
+            if (f.status !== 'Todas') lista.push({ campo: 'status', rotulo: 'Status', texto: f.status });
+            if (f.responsavel !== 'Todas') lista.push({ campo: 'responsavel', rotulo: 'Responsável', texto: f.responsavel });
+            const [de, ate] = this.limitesPeriodo(f.periodo);
+            if (de) lista.push({ campo: 'periodo', rotulo: 'Data', texto: formatDate(de) === formatDate(ate) ? formatDate(de) : `${formatDate(de)} a ${formatDate(ate)}` });
+            const resumo = (v) => (v.length > 2 ? `${v.length} selecionados` : v.join(', '));
+            for (const [campo, rotulo] of [['executores', 'Executor'], ['objetos', 'Objeto'], ['localidades', 'Localidade'], ['checklists', 'Checklist']]) {
+                if (f[campo].length) lista.push({ campo, rotulo, texto: resumo(f[campo]) });
             }
-            if (this.filtroResponsavel === 'Só as minhas') {
-                lista = lista.filter((p) => p.responsavel?.objectId && p.responsavel.objectId === this.userInfos?.objectId);
-            } else if (this.filtroResponsavel === 'Sem responsável') {
-                lista = lista.filter((p) => !p.responsavel?.objectId);
+            if (f.criticidades.length) {
+                lista.push({ campo: 'criticidades', rotulo: 'Criticidade', texto: f.criticidades.map((c) => criticidadeInfo(c).label).join(', ') });
             }
             return lista;
         },
@@ -173,6 +219,10 @@ export default {
                 this.loadingPlans = false;
             }
         },
+        /** quem realizou o checklist em que a NC foi aberta */
+        executorNC(p) {
+            return p.abertoPor || p.execution?.[`passo${p.passo || 1}`]?.executadoPor || '-';
+        },
         /** localidade e data/hora do passo em que a NC foi aberta (registros antigos: busca no checklist) */
         localidadeNC(p) {
             return p.localidade || p.execution?.[`passo${p.passo || 1}`]?.localidade || '-';
@@ -180,25 +230,79 @@ export default {
         dataChecklistNC(p) {
             return p.dataChecklist || p.execution?.[`passo${p.passo || 1}`]?.data || p.createdAt;
         },
+        // ---------- Filtros das NCs ----------
+        /** período do Calendar → [início do 1º dia, fim do último dia] */
+        limitesPeriodo(periodo) {
+            const [de, ate] = periodo || [];
+            if (!de) return [null, null];
+            return [new Date(new Date(de).setHours(0, 0, 0, 0)), new Date(new Date(ate || de).setHours(23, 59, 59, 999))];
+        },
+        abrirFiltrosNC() {
+            this.formFiltrosNC = { ...this.filtrosNC };
+            this.showFiltrosNC = true;
+        },
+        aplicarFiltrosNC() {
+            this.filtrosNC = { ...this.formFiltrosNC };
+            this.showFiltrosNC = false;
+        },
+        limparFiltrosNC() {
+            this.formFiltrosNC = { ...filtrosNCPadrao(), status: 'Todas' };
+        },
+        removerFiltroNC(campo) {
+            this.filtrosNC = { ...this.filtrosNC, [campo]: { ...filtrosNCPadrao(), status: 'Todas' }[campo] };
+        },
+        // ---------- Seleção de vários realizados ----------
+        alternarSelecao() {
+            this.selecionando = !this.selecionando;
+            this.selecionados = [];
+        },
+        onRowRealizado(event) {
+            if (!this.selecionando) return this.openExecution(event);
+            const id = event.data.objectId;
+            this.selecionados = this.selecionados.some((e) => e.objectId === id)
+                ? this.selecionados.filter((e) => e.objectId !== id)
+                : [...this.selecionados, event.data];
+        },
+        /** quem realizou: o executor da chegada e, se for outra pessoa, também o da saída */
+        executores(e) {
+            return [...new Set([e.passo1?.executadoPor, e.passo2?.executadoPor].filter(Boolean))].join(' / ') || '-';
+        },
         // ---------- Relatório em PDF ----------
-        abrirExportar(e) {
-            this.exportExecution = e;
+        abrirExportar(execucoes) {
+            this.exportExecutions = [].concat(execucoes);
             this.showExportar = true;
         },
-        async exportarPdf(comImagens) {
-            const e = this.exportExecution;
-            this.exportando = true;
-            try {
-                // NCs do checklist (inclusive as que passaram para um checklist seguinte)
-                const planos = await list('ChecklistActionPlan', {
+        /** NCs dos checklists (inclusive as que passaram para um checklist seguinte), em lotes para não estourar a URL */
+        async planosDosChecklists(ids) {
+            const LOTE = 15;
+            const planos = new Map();
+            for (let i = 0; i < ids.length; i += LOTE) {
+                const lote = ids.slice(i, i + LOTE);
+                const achados = await list('ChecklistActionPlan', {
                     where: JSON.stringify({
-                        $or: [{ execution: pointer('ChecklistExecution', e.objectId) }, { execucoesAnteriores: e.objectId }],
+                        $or: [
+                            { execution: { $in: lote.map((id) => pointer('ChecklistExecution', id)) } },
+                            { execucoesAnteriores: { $in: lote } },
+                        ],
                     }),
                     order: 'createdAt',
                 });
-                const html = montarRelatorioHtml(e, planos, { comImagens, usuario: this.userInfos });
+                achados.forEach((p) => planos.set(p.objectId, p));
+            }
+            return [...planos.values()];
+        },
+        async exportarPdf(comImagens) {
+            const execucoes = this.exportExecutions;
+            this.exportando = true;
+            try {
+                const planos = await this.planosDosChecklists(execucoes.map((e) => e.objectId));
+                const relatorios = execucoes.map((e) => ({
+                    execution: e,
+                    planos: planos.filter((p) => p.execution?.objectId === e.objectId || (p.execucoesAnteriores || []).includes(e.objectId)),
+                }));
+                await imprimirRelatorio(montarRelatorioHtml(relatorios, { comImagens, usuario: this.userInfos }));
                 this.showExportar = false;
-                await imprimirRelatorio(html);
+                if (this.selecionando) this.alternarSelecao();
             } catch (error) {
                 console.log(error);
                 this.$toast.add({ severity: 'error', summary: 'Erro', detail: apiError(error, 'Não foi possível gerar o relatório'), life: 4000 });
@@ -223,26 +327,6 @@ export default {
         async toggleAtivo(t) {
             try {
                 await update('ChecklistTemplate', t.objectId, { ativo: t.ativo === false });
-                this.getTemplates();
-            } catch (error) {
-                this.$toast.add({ severity: 'error', summary: 'Erro', detail: apiError(error), life: 3000 });
-            }
-        },
-        async deleteTemplate(t) {
-            try {
-                const usados = await count('ChecklistExecution', { template: pointer('ChecklistTemplate', t.objectId) });
-                if (usados > 0) {
-                    this.$toast.add({
-                        severity: 'warn',
-                        summary: 'Não é possível excluir',
-                        detail: `Este checklist já foi usado ${usados} vez(es). Desative-o em vez de excluir.`,
-                        life: 5000,
-                    });
-                    return;
-                }
-                if (!window.confirm(`Excluir o checklist "${t.name}"?`)) return;
-                await remove('ChecklistTemplate', t.objectId);
-                this.$toast.add({ severity: 'success', summary: 'Sucesso!', detail: 'Checklist excluído', life: 3000 });
                 this.getTemplates();
             } catch (error) {
                 this.$toast.add({ severity: 'error', summary: 'Erro', detail: apiError(error), life: 3000 });
@@ -310,46 +394,16 @@ export default {
             this.showLiberacao = true;
         },
         passo2Label(e) {
+            if (e.unico) return 'Não se aplica';
             if (e.passo2) return e.passo2.resultado;
             if (e.status === STATUS_EXEC.AG_P2) return 'Disponível';
             if (isLiberadoGestor(e.status)) return 'Não realizado';
             return 'Bloqueado';
         },
         passo2Severity(e) {
+            if (e.unico) return 'secondary';
             if (e.passo2) return resultadoSeverity(e.passo2.resultado);
             return e.status === STATUS_EXEC.AG_P2 ? 'warning' : 'secondary';
-        },
-
-        // ---------- Exclusões ----------
-        async deleteExecution(e) {
-            const planos = this.actionPlans.filter((p) => p.execution?.objectId === e.objectId);
-            const aviso = planos.length ? `\n\nAs ${planos.length} não conformidade(s) vinculada(s) também serão excluídas.` : '';
-            if (!window.confirm(`Excluir o checklist "${e.templateName}" de ${e.objeto}?${aviso}`)) return;
-            try {
-                const vinculados = await list('ChecklistActionPlan', {
-                    where: JSON.stringify({ execution: pointer('ChecklistExecution', e.objectId) }),
-                    keys: 'objectId',
-                });
-                await Promise.all(vinculados.map((p) => remove('ChecklistActionPlan', p.objectId)));
-                await remove('ChecklistExecution', e.objectId);
-                this.$toast.add({ severity: 'success', summary: 'Sucesso!', detail: 'Checklist realizado excluído', life: 3000 });
-                this.reloadExecAndPlans();
-            } catch (error) {
-                this.$toast.add({ severity: 'error', summary: 'Erro', detail: apiError(error), life: 3000 });
-            }
-        },
-        async deletePlan(p) {
-            if (!window.confirm(`Excluir a não conformidade ${planoLabel(p)} do item "${p.itemLabel}" (${p.objeto})?`)) return;
-            try {
-                await remove('ChecklistActionPlan', p.objectId);
-                if (p.execution?.objectId) {
-                    await callFunction('checklistRecalcularStatus', { executionId: p.execution.objectId });
-                }
-                this.$toast.add({ severity: 'success', summary: 'Sucesso!', detail: 'Não conformidade excluída', life: 3000 });
-                this.reloadExecAndPlans();
-            } catch (error) {
-                this.$toast.add({ severity: 'error', summary: 'Erro', detail: apiError(error), life: 3000 });
-            }
         },
 
         // ---------- Links dos e-mails: /checklists?execucao=ID ou ?plano=ID ----------
@@ -461,7 +515,11 @@ export default {
                             <div class="loadingBox"><span class="loader"></span></div>
                         </template>
 
-                        <Column field="name" header="Checklist" sortable></Column>
+                        <Column field="name" header="Checklist" sortable>
+                            <template #body="{ data }">
+                                {{ data.name }} <Tag v-if="data.unico" value="Único" severity="info" />
+                            </template>
+                        </Column>
                         <Column field="categoria" header="Categoria" sortable style="width: 170px">
                             <template #body="{ data }">
                                 <Tag v-if="data.categoria" :value="data.categoria" severity="secondary" />
@@ -517,7 +575,7 @@ export default {
                                     <Button
                                         v-if="data.ativo !== false"
                                         icon="pi pi-play"
-                                        label="Iniciar passo 1"
+                                        :label="data.unico ? 'Iniciar checklist' : 'Iniciar passo 1'"
                                         size="small"
                                         style="background-color: var(--secondary-color-gc); color: var(--primary-color-gc); border: none; font-weight: bold;"
                                         @click="iniciarPasso1(data)"
@@ -525,7 +583,6 @@ export default {
                                     <template v-if="canManage">
                                         <Button icon="pi pi-pencil" rounded text @click="editTemplate(data)" />
                                         <Button :icon="data.ativo === false ? 'pi pi-eye' : 'pi pi-eye-slash'" rounded text @click="toggleAtivo(data)" />
-                                        <Button icon="pi pi-trash" rounded text severity="danger" @click="deleteTemplate(data)" />
                                     </template>
                                 </div>
                             </template>
@@ -544,13 +601,14 @@ export default {
                         :loading="loadingExecutions"
                         dataKey="objectId"
                         v-model:filters="filtersExecutions"
-                        :globalFilterFields="['templateName', 'objeto', 'status', 'passo1.executadoPor', 'passo1.localidade']"
+                        v-model:selection="selecionados"
+                        :globalFilterFields="['templateName', 'objeto', 'status', 'passo1.executadoPor', 'passo2.executadoPor', 'passo1.localidade']"
                         scrollable
                         scrollHeight="600px"
                         removableSort
                         rowHover
                         :rowClass="() => 'clickableRow'"
-                        @row-click="openExecution"
+                        @row-click="onRowRealizado"
                     >
                         <template #header>
                             <div class="tableHeader">
@@ -558,6 +616,20 @@ export default {
                                     <InputText id="searchExec" v-model="filtersExecutions['global'].value" />
                                     <label for="searchExec">Pesquisa Global</label>
                                 </FloatLabel>
+                                <div class="actions">
+                                    <template v-if="selecionando">
+                                        <span class="hint">Marque os checklists que deseja baixar</span>
+                                        <Button label="Cancelar" class="rejectButton" @click="alternarSelecao" />
+                                        <Button
+                                            :label="`Baixar selecionados (${selecionados.length})`"
+                                            icon="pi pi-download"
+                                            class="acceptButton"
+                                            :disabled="!selecionados.length"
+                                            @click="abrirExportar(selecionados)"
+                                        />
+                                    </template>
+                                    <Button v-else label="Baixar vários" icon="pi pi-download" class="acceptButton" :disabled="!executions.length" @click="alternarSelecao" />
+                                </div>
                             </div>
                         </template>
                         <template #empty>
@@ -567,12 +639,16 @@ export default {
                             <div class="loadingBox"><span class="loader"></span></div>
                         </template>
 
+                        <Column v-if="selecionando" selectionMode="multiple" style="width: 50px"></Column>
                         <Column field="dataChegada.iso" header="Chegada" sortable style="width: 140px">
                             <template #body="{ data }">{{ formatDate(data.dataChegada, true) }}</template>
                         </Column>
                         <Column field="objeto" header="Objeto" sortable></Column>
                         <Column field="templateName" header="Checklist" sortable></Column>
                         <Column field="passo1.localidade" header="Localidade"></Column>
+                        <Column field="passo1.executadoPor" header="Executor" sortable>
+                            <template #body="{ data }">{{ executores(data) }}</template>
+                        </Column>
                         <Column header="Passo 1">
                             <template #body="{ data }">
                                 <Tag v-if="data.passo1" :value="data.passo1.resultado" :severity="resultadoSeverity(data.passo1.resultado)" />
@@ -587,6 +663,7 @@ export default {
                             <template #body="{ data }">
                                 <div class="tags">
                                     <Tag :value="data.status" :severity="statusSeverity(data.status)" />
+                                    <Tag v-if="data.unico" value="Único" severity="info" />
                                     <Tag v-if="data.liberacaoPendencia?.status === 'Solicitada'" value="Aguardando gestor" severity="warning" />
                                 </div>
                             </template>
@@ -603,7 +680,6 @@ export default {
                                         @click.stop="iniciarPasso2(data)"
                                     />
                                     <Button icon="pi pi-file-pdf" label="PDF" size="small" outlined title="Exportar relatório em PDF" @click.stop="abrirExportar(data)" />
-                                    <Button v-if="canManage" icon="pi pi-trash" rounded text severity="danger" @click.stop="deleteExecution(data)" />
                                 </div>
                             </template>
                         </Column>
@@ -622,7 +698,7 @@ export default {
                         :loading="loadingPlans"
                         dataKey="objectId"
                         v-model:filters="filtersPlans"
-                        :globalFilterFields="['numericId', 'checklistName', 'objeto', 'localidade', 'itemLabel', 'status', 'descricaoProblema', 'responsavelNome']"
+                        :globalFilterFields="['numericId', 'checklistName', 'objeto', 'localidade', 'itemLabel', 'status', 'descricaoProblema', 'responsavelNome', 'numeroOS']"
                         scrollable
                         scrollHeight="600px"
                         removableSort
@@ -636,8 +712,19 @@ export default {
                                     <InputText id="searchPlan" v-model="filtersPlans['global'].value" />
                                     <label for="searchPlan">Pesquisa Global</label>
                                 </FloatLabel>
-                                <SelectButton v-model="filtroPlano" :options="opcoesFiltroPlano" :allowEmpty="false" />
-                                <SelectButton v-model="filtroResponsavel" :options="opcoesFiltroResponsavel" :allowEmpty="false" />
+                                <div class="filtrosNC">
+                                    <button
+                                        v-for="f in filtrosAtivosNC"
+                                        :key="f.campo"
+                                        type="button"
+                                        class="filtroChip"
+                                        :title="`Remover filtro de ${f.rotulo}`"
+                                        @click="removerFiltroNC(f.campo)"
+                                    >
+                                        {{ f.rotulo }}: <b>{{ f.texto }}</b> <i class="pi pi-times"></i>
+                                    </button>
+                                    <Button label="Filtros" icon="pi pi-filter" class="acceptButton" @click="abrirFiltrosNC" />
+                                </div>
                             </div>
                         </template>
                         <template #empty>
@@ -661,7 +748,9 @@ export default {
                             <template #body="{ data }">{{ formatDate(dataChecklistNC(data), true) }}</template>
                         </Column>
                         <Column field="checklistName" header="Checklist" sortable></Column>
-                        <Column field="passo" header="Passo" sortable style="width: 90px"></Column>
+                        <Column field="passo" header="Passo" sortable style="width: 90px">
+                            <template #body="{ data }">{{ data.unico ? 'Único' : data.passo }}</template>
+                        </Column>
                         <Column field="itemLabel" header="Item"></Column>
                         <Column field="criticidade" header="Criticidade" sortable>
                             <template #body="{ data }">
@@ -689,11 +778,6 @@ export default {
                                     {{ data.responsavelNome }}<span v-if="data.responsavel?.objectId === userInfos?.objectId" class="voce"> (você)</span>
                                 </span>
                                 <Tag v-else value="Sem responsável" severity="warning" icon="pi pi-user-minus" />
-                            </template>
-                        </Column>
-                        <Column header="Ações" v-if="canManage" style="width: 80px">
-                            <template #body="{ data }">
-                                <Button icon="pi pi-trash" rounded text severity="danger" @click.stop="deletePlan(data)" />
                             </template>
                         </Column>
                     </DataTable>
@@ -744,6 +828,63 @@ export default {
             </div>
         </Dialog>
         <Dialog
+            v-model:visible="showFiltrosNC"
+            modal
+            :closeOnEscape="false"
+            :draggable="false"
+            header="Filtrar não conformidades"
+            :style="{ width: '640px' }"
+            :breakpoints="{ '700px': '96vw' }"
+        >
+            <div class="filtrosForm">
+                <div class="campo largo">
+                    <label for="fncData">Data de abertura (um dia ou um período)</label>
+                    <Calendar
+                        v-model="formFiltrosNC.periodo"
+                        inputId="fncData"
+                        selectionMode="range"
+                        dateFormat="dd/mm/yy"
+                        placeholder="Qualquer data"
+                        :manualInput="false"
+                        showIcon
+                        showButtonBar
+                    />
+                </div>
+                <div class="campo">
+                    <label>Executor</label>
+                    <MultiSelect v-model="formFiltrosNC.executores" :options="opcoesNC.executores" filter placeholder="Todos" :maxSelectedLabels="2" selectedItemsLabel="{0} selecionados" />
+                </div>
+                <div class="campo">
+                    <label>Objeto</label>
+                    <MultiSelect v-model="formFiltrosNC.objetos" :options="opcoesNC.objetos" filter placeholder="Todos" :maxSelectedLabels="2" selectedItemsLabel="{0} selecionados" />
+                </div>
+                <div class="campo">
+                    <label>Localidade</label>
+                    <MultiSelect v-model="formFiltrosNC.localidades" :options="opcoesNC.localidades" filter placeholder="Todas" :maxSelectedLabels="2" selectedItemsLabel="{0} selecionadas" />
+                </div>
+                <div class="campo">
+                    <label>Checklist</label>
+                    <MultiSelect v-model="formFiltrosNC.checklists" :options="opcoesNC.checklists" filter placeholder="Todos" :maxSelectedLabels="2" selectedItemsLabel="{0} selecionados" />
+                </div>
+                <div class="campo">
+                    <label>Criticidade</label>
+                    <MultiSelect v-model="formFiltrosNC.criticidades" :options="criticidades" optionLabel="label" optionValue="value" placeholder="Todas" />
+                </div>
+                <div class="campo">
+                    <label>Status</label>
+                    <Dropdown v-model="formFiltrosNC.status" :options="opcoesFiltroPlano" />
+                </div>
+                <div class="campo">
+                    <label>Responsável</label>
+                    <Dropdown v-model="formFiltrosNC.responsavel" :options="opcoesFiltroResponsavel" />
+                </div>
+            </div>
+            <template #footer>
+                <Button label="Limpar" icon="pi pi-filter-slash" class="rejectButton" @click="limparFiltrosNC" />
+                <Button label="Aplicar filtros" icon="pi pi-check" class="acceptButton" @click="aplicarFiltrosNC" />
+            </template>
+        </Dialog>
+        <Dialog
             v-model:visible="showExportar"
             modal
             :draggable="false"
@@ -751,8 +892,14 @@ export default {
             :style="{ width: '440px' }"
             :breakpoints="{ '520px': '96vw' }"
         >
-            <div v-if="exportExecution" class="exportBox">
-                <div><b>{{ exportExecution.templateName }}</b> — {{ exportExecution.objeto }}</div>
+            <div v-if="exportExecutions.length" class="exportBox">
+                <div v-if="exportExecutions.length === 1"><b>{{ exportExecutions[0].templateName }}</b> — {{ exportExecutions[0].objeto }}</div>
+                <template v-else>
+                    <div><b>{{ exportExecutions.length }} checklists</b> em um único PDF, cada um começando em uma página nova.</div>
+                    <ul class="listaExportar">
+                        <li v-for="e in exportExecutions" :key="e.objectId">{{ e.templateName }} — {{ e.objeto }} ({{ formatDate(e.dataChegada) }})</li>
+                    </ul>
+                </template>
                 <div>Deseja o relatório com as imagens (fotos das respostas e das não conformidades)?</div>
                 <small class="hint">Com imagens o arquivo fica maior e pode demorar alguns segundos para montar.</small>
                 <small class="hint">Na janela que abrir, escolha <b>Salvar como PDF</b> como destino.</small>
@@ -839,6 +986,54 @@ export default {
 .voce {
     font-weight: normal;
     font-style: italic;
+}
+.filtrosNC {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+.filtroChip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 6px 12px;
+    border: 1px solid #d1d5db;
+    border-radius: 999px;
+    background: #fff;
+    color: #374151;
+    font: inherit;
+    font-size: 0.85rem;
+    font-weight: normal;
+    cursor: pointer;
+}
+.filtroChip:hover {
+    border-color: #9ca3af;
+    background: #f3f4f6;
+}
+.filtroChip .pi {
+    font-size: 0.7rem;
+}
+.filtrosForm {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 16px;
+}
+.campo {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    min-width: 0;
+}
+.campo.largo {
+    grid-column: 1 / -1;
+}
+.listaExportar {
+    margin: 0;
+    padding-left: 18px;
+    max-height: 180px;
+    overflow-y: auto;
 }
 .filtroCategoria {
     flex-wrap: wrap;
@@ -946,5 +1141,6 @@ export default {
 }
 @media (max-width: 700px) {
     .kpis { grid-template-columns: repeat(2, 1fr); }
+    .filtrosForm { grid-template-columns: 1fr; }
 }
 </style>

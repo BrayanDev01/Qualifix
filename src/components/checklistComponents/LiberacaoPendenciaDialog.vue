@@ -1,6 +1,6 @@
 <script>
 import { apiError, callFunction, list } from '../../services/checklistApi.js';
-import { formatDate, ptCheckbox, ptSwitch } from '../../utils/checklistUtils.js';
+import { formatDate, passoLabel, ptCheckbox, ptSwitch } from '../../utils/checklistUtils.js';
 import Checkbox from 'primevue/checkbox';
 
 /**
@@ -44,6 +44,7 @@ export default {
         ptCheckbox,
         ptSwitch,
         formatDate,
+        passoLabel,
         async getGestores() {
             try {
                 const [cfg] = await list('ChecklistConfig', { limit: 1 });
@@ -93,7 +94,7 @@ export default {
                     severity: 'success',
                     summary: 'Liberado',
                     detail:
-                        Number(this.lp.passo) === 1
+                        Number(this.lp.passo) === 1 && !this.execution.unico
                             ? `Passo 1 de ${this.execution.objeto} liberado. O passo 2 já pode ser feito.`
                             : `${this.execution.objeto} liberado com pendência.`,
                     life: 5000,
@@ -180,7 +181,7 @@ export default {
                     <span class="infoTitle">Gestor</span>
                     <span>{{ lp.gestorNome }} ({{ lp.gestorEmail }})</span>
                     <span class="infoTitle">Bloqueado no</span>
-                    <span>Passo {{ lp.passo }} — {{ lp.pendentes }} pendência(s) em aberto</span>
+                    <span>{{ passoLabel(execution, lp.passo) }} — {{ lp.pendentes }} pendência(s) em aberto</span>
                     <span class="infoTitle">Justificativa</span>
                     <span class="pre">{{ lp.justificativa }}</span>
                 </div>
@@ -189,7 +190,7 @@ export default {
                     <div class="inline">
                         <Checkbox v-model="ciente" :binary="true" inputId="ciente" :pt="ptCheckbox(ciente)" />
                         <label for="ciente">
-                            <template v-if="Number(lp.passo) === 1">
+                            <template v-if="Number(lp.passo) === 1 && !execution.unico">
                                 Declaro que assumo a responsabilidade por seguir para o passo 2 de <b>{{ execution.objeto }}</b> com as pendências do passo 1 em aberto.
                             </template>
                             <template v-else>

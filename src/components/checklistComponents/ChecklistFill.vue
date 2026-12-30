@@ -2,11 +2,14 @@
 import { apiError, callFunction, deleteFile, list, uploadFile } from '../../services/checklistApi.js';
 import {
     OPCOES_CONFORMIDADE,
+    OPCOES_SIM_NAO,
     STATUS_EXEC_ABERTOS,
     avaliarChecklist,
     criticidadeInfo,
     formatDate,
     fotoObrigatoria,
+    fotosDispensadas,
+    impedeInicio,
     isNA,
     isNaoConforme,
     nomeUsuario,
@@ -16,7 +19,7 @@ import {
     respostaPositiva,
     resultadoSeverity,
     statusPlanoSeverity,
-    tipoAvaliado,
+    itemAvaliado,
     tipoSemFoto,
     valorLegivel,
     vazio,
@@ -50,15 +53,35 @@ export default {
             respostas: [],
             respostasPasso1: {},
             opcoesConformidade: OPCOES_CONFORMIDADE,
+            opcoesSimNao: OPCOES_SIM_NAO,
             saving: false,
             uploading: {},
+            inicioEm: null, // quando começou a preencher este passo
             envioIncerto: false, // caiu a conexão ao finalizar: o passo pode ter sido gravado com estes arquivos
         };
     },
     computed: {
         titulo() {
             const nome = this.passo === 1 ? this.template?.name : this.execution?.templateName;
-            return `${nome || 'Checklist'} — Passo ${this.passo} (${this.passo === 1 ? 'Chegada' : 'Saída'})`;
+            return `${nome || 'Checklist'} — ${this.unico ? 'Checklist único' : `Passo ${this.passo} (${this.passo === 1 ? 'Chegada' : 'Saída'})`}`;
+        },
+        /** Checklist Único: feito uma vez só, sem passo 2 */
+        unico() {
+            return this.passo === 1 && this.template?.unico === true;
+        },
+        nomePasso() {
+            return this.unico ? 'Checklist' : `Passo ${this.passo}`;
+        },
+        /** a pergunta geral dispensou as fotos: nenhum outro item exige */
+        semFotos() {
+            return fotosDispensadas(this.respostas);
+        },
+        perguntaGeral() {
+            return this.respostas.find((r) => r.perguntaGeral) || null;
+        },
+        avisoGeral() {
+            const quando = this.perguntaGeral?.semFotoQuando;
+            return quando ? `Se a resposta for "${quando === 'sim' ? 'Sim' : 'Não'}"` : 'Se a resposta for positiva';
         },
         /** executor = usuário logado (não editável) */
         executadoPor() {
@@ -126,7 +149,7 @@ export default {
         },
     },
     methods: {
-        isAvaliado: tipoAvaliado,
+        isAvaliado: itemAvaliado,
         tipoSemFoto,
         criticidadeInfo,
         formatDate,
@@ -142,6 +165,7 @@ export default {
         },
         async init() {
             this.obs = '';
+            this.inicioEm = new Date().toISOString();
             this.envioIncerto = false;
             this.planosAbertos = [];
             this.getLocalidades();
@@ -191,10 +215,10 @@ export default {
                         status: { $in: STATUS_EXEC_ABERTOS },
                         $or: [{ objetoId: { $in: objetos.map((o) => o.objectId) } }, { objeto: { $in: objetos.map((o) => o.nome) } }],
                     }),
-                    keys: 'objetoId,objeto,templateName,status',
+                    keys: 'objetoId,objeto,template,templateName,status,unico',
                 });
                 const m = {};
-                for (const e of execs) {
+                for (const e of execs.filter((x) => impedeInicio(x, this.template))) {
                     const o = objetos.find((x) => x.objectId === e.objetoId || x.nome === e.objeto);
                     if (o) m[o.objectId] = e;
                 }
@@ -243,7 +267,7 @@ export default {
             return respostaPositiva(r, r.valor);
         },
         precisaFoto(r) {
-            return !r.plano && fotoObrigatoria(r, r.valor);
+            return !r.plano && fotoObrigatoria(r, r.valor, this.semFotos);
         },
         precisaTexto(r) {
             return !r.plano && (this.isNC(r) || this.isNA(r));
@@ -319,6 +343,8 @@ export default {
                     localidade: localidade?.nome || '',
                     executadoPor: this.executadoPor,
                     obs: this.obs.trim(),
+                    inicio: this.inicioEm,
+                    fim: new Date().toISOString(),
                     respostas: this.respostas
                         .filter((r) => !r.plano)
                         .map((r) => ({
@@ -338,12 +364,12 @@ export default {
                 if (res.bloqueado) {
                     this.$toast.add({
                         severity: 'error',
-                        summary: `Passo ${this.passo} bloqueado`,
-                        detail: `Há não conformidade ALTA/MÉDIA${extra}. ${this.passo === 1 ? 'O passo 2 libera' : 'A embarcação libera'} assim que elas forem tratadas.`,
+                        summary: `${this.nomePasso} bloqueado`,
+                        detail: `Há não conformidade ALTA/MÉDIA${extra}. ${this.passo === 1 && !this.unico ? 'O passo 2 libera' : 'A embarcação libera'} assim que elas forem tratadas.`,
                         life: 8000,
                     });
                 } else {
-                    this.$toast.add({ severity: 'success', summary: 'Sucesso!', detail: `Passo ${this.passo} registrado — ${res.resultado}${extra}`, life: 6000 });
+                    this.$toast.add({ severity: 'success', summary: 'Sucesso!', detail: `${this.nomePasso} registrado — ${res.resultado}${extra}`, life: 6000 });
                 }
                 this.$emit('saved', res);
                 this.close();
@@ -451,8 +477,8 @@ export default {
                     />
                 </div>
                 <div class="field">
-                    <label>Passo</label>
-                    <InputText :modelValue="passo === 1 ? '1 — Chegada' : '2 — Saída'" disabled />
+                    <label>{{ unico ? 'Tipo' : 'Passo' }}</label>
+                    <InputText :modelValue="unico ? 'Checklist único' : passo === 1 ? '1 — Chegada' : '2 — Saída'" disabled />
                 </div>
             </section>
 
@@ -470,6 +496,15 @@ export default {
                 <div>
                     <b>Passo 1 liberado pelo gestor.</b> Os itens que já têm não conformidade em aberto entram travados e
                     <b>não bloqueiam</b> este passo. Só um problema novo ALTA/MÉDIA encontrado agora bloqueia a embarcação.
+                </div>
+            </div>
+
+            <div v-if="perguntaGeral" class="banner info">
+                <i class="pi pi-star"></i>
+                <div>
+                    <b>Pergunta geral:</b> {{ perguntaGeral.label }}<br />
+                    <template v-if="semFotos">Pela resposta dada, a foto é opcional em todos os outros itens.</template>
+                    <template v-else>{{ avisoGeral }}, a foto deixa de ser obrigatória nos outros itens.</template>
                 </div>
             </div>
 
@@ -505,8 +540,9 @@ export default {
                 <div class="itemHead">
                     <span class="itemIndex">{{ i + 1 }}</span>
                     <strong class="grow">{{ r.label }}<span v-if="r.obrigatorio && !r.plano" class="req"> *</span></strong>
+                    <Tag v-if="r.perguntaGeral" value="Pergunta geral" icon="pi pi-star" severity="success" />
                     <Tag
-                        v-if="isAvaliado(r.tipo)"
+                        v-if="isAvaliado(r)"
                         :value="criticidadeInfo(r.criticidade).label"
                         :severity="criticidadeInfo(r.criticidade).severity"
                     />
@@ -550,6 +586,13 @@ export default {
                             v-if="r.tipo === 'conformidade'"
                             v-model="r.valor"
                             :options="opcoesConformidade"
+                            optionLabel="label"
+                            optionValue="value"
+                        />
+                        <SelectButton
+                            v-else-if="r.tipo === 'sim_nao'"
+                            v-model="r.valor"
+                            :options="opcoesSimNao"
                             optionLabel="label"
                             optionValue="value"
                         />
@@ -605,13 +648,15 @@ export default {
                                 multiple
                                 accept="image/*"
                                 :maxFileSize="15000000"
-                                :chooseLabel="isNC(r) ? 'Foto da não conformidade *' : precisaFoto(r) ? 'Foto (evidência) *' : 'Foto (opcional)'"
+                                :chooseLabel="isNC(r) ? `Foto da não conformidade${precisaFoto(r) ? ' *' : ''}` : precisaFoto(r) ? 'Foto (evidência) *' : 'Foto (opcional)'"
                                 :disabled="uploading[r.id]"
                                 @uploader="onUpload($event, r)"
                             />
                             <i v-if="uploading[r.id]" class="pi pi-spin pi-spinner"></i>
                             <small v-if="precisaFoto(r) && !r.evidencias.length" class="req">Foto obrigatória</small>
                             <small v-else-if="isNA(r) && !r.evidencias.length" class="hint">N/A — foto opcional, justificativa obrigatória</small>
+                            <small v-else-if="r.perguntaGeral && !r.evidencias.length" class="hint">Pergunta geral — foto opcional</small>
+                            <small v-else-if="semFotos && !r.evidencias.length" class="hint">Foto dispensada pela pergunta geral</small>
                             <small v-else-if="isPositiva(r) && !r.evidencias.length" class="hint">Resposta positiva — foto dispensada</small>
                         </div>
                         <EvidenceGallery v-if="r.evidencias.length" :files="r.evidencias" removable @remove="removerFoto(r, $event)" />
@@ -630,7 +675,7 @@ export default {
         <template #footer>
             <Button label="Cancelar" class="rejectButton" @click="pedirFechar" />
             <Button
-                :label="avaliacao.bloqueado ? `Finalizar passo ${passo} (BLOQUEADO)` : `Finalizar passo ${passo}`"
+                :label="avaliacao.bloqueado ? `Finalizar ${nomePasso.toLowerCase()} (BLOQUEADO)` : `Finalizar ${nomePasso.toLowerCase()}`"
                 :icon="avaliacao.bloqueado ? 'pi pi-ban' : 'pi pi-check'"
                 :class="avaliacao.bloqueado ? 'dangerButton' : 'acceptButton'"
                 :disabled="!!checklistEmAndamento"

@@ -1,16 +1,30 @@
 <script>
+import VisualizadorImagem from './VisualizadorImagem.vue';
+
 export default {
+    components: { VisualizadorImagem },
     props: {
         files: { type: Array, default: () => [] },
         removable: { type: Boolean, default: false },
     },
     emits: ['remove'],
+    data() {
+        return { aberta: null };
+    },
+    computed: {
+        imagens() {
+            return (this.files || []).filter(this.isImage).map((f) => ({ src: f.url, titulo: f.name }));
+        },
+    },
     methods: {
         isImage(f) {
-            return (f.type || '').startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp)$/i.test(f.url || '');
+            return (f.type || '').startsWith('image/') || /\.(png|jpe?g|gif|webp|bmp)(\?|$)/i.test(f.url || '');
         },
         open(f) {
             window.open(f.url, '_blank');
+        },
+        ampliar(f) {
+            this.aberta = this.imagens.findIndex((x) => x.src === f.url);
         },
     },
 };
@@ -19,7 +33,7 @@ export default {
 <template>
     <div class="gallery" v-if="files && files.length">
         <div v-for="(f, i) in files" :key="f.url" class="thumb" :title="f.name">
-            <img v-if="isImage(f)" :src="f.url" :alt="f.name" @click="open(f)" />
+            <img v-if="isImage(f)" :src="f.url" :alt="f.name" title="Ver em tela cheia" @click="ampliar(f)" />
             <div v-else class="fileBox" @click="open(f)">
                 <i class="pi pi-file" style="font-size: 1.6rem"></i>
                 <span>{{ f.name }}</span>
@@ -28,6 +42,7 @@ export default {
                 <i class="pi pi-times"></i>
             </button>
         </div>
+        <VisualizadorImagem v-model:indice="aberta" :imagens="imagens" />
     </div>
     <small v-else class="noFiles">Nenhum arquivo anexado</small>
 </template>
@@ -53,6 +68,7 @@ export default {
     width: 100%;
     height: 100%;
     object-fit: cover;
+    cursor: zoom-in;
 }
 .fileBox {
     width: 100%;

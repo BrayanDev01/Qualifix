@@ -25,14 +25,6 @@ export async function list(className, params = {}) {
     return data.results;
 }
 
-export async function count(className, where = {}) {
-    const { data } = await axios.get(`${BASE}classes/${className}`, {
-        params: { where: JSON.stringify(where), count: 1, limit: 0 },
-        headers: headers(),
-    });
-    return data.count;
-}
-
 export async function get(className, id, params = {}) {
     const { data } = await axios.get(`${BASE}classes/${className}/${id}`, { params, headers: headers() });
     return data;
@@ -45,11 +37,6 @@ export async function create(className, body) {
 
 export async function update(className, id, body) {
     const { data } = await axios.put(`${BASE}classes/${className}/${id}`, body, { headers: headers() });
-    return data;
-}
-
-export async function remove(className, id) {
-    const { data } = await axios.delete(`${BASE}classes/${className}/${id}`, { headers: headers() });
     return data;
 }
 

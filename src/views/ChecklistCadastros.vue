@@ -2,7 +2,7 @@
 import MenuBar from '../components/MenuBar.vue';
 import { FilterMatchMode } from 'primevue/api';
 import InputSwitch from 'primevue/inputswitch';
-import { apiError, create, list, remove, update } from '../services/checklistApi.js';
+import { apiError, create, list, update } from '../services/checklistApi.js';
 import { TIPOS_OBJETO, formatDate, isQualidade, ptSwitch } from '../utils/checklistUtils.js';
 
 const CONFIG = {
@@ -133,35 +133,13 @@ export default {
             );
         },
 
-        // ---------- Ativar / excluir ----------
+        // ---------- Ativar / desativar ----------
         async toggleAtivo(tipo, item) {
             try {
                 await update(CONFIG[tipo].className, item.objectId, { ativo: item.ativo !== false });
             } catch (error) {
                 this.erro(error);
                 this.load();
-            }
-        },
-        async excluir(tipo, item) {
-            if (tipo === 'objeto') {
-                const usados = this.checklistsDoObjeto(item);
-                if (usados.length) {
-                    this.$toast.add({
-                        severity: 'warn',
-                        summary: 'Não é possível excluir',
-                        detail: `Usado em ${usados.length} checklist(s): ${usados.map((t) => t.name).join(', ')}. Desative em vez de excluir.`,
-                        life: 6000,
-                    });
-                    return;
-                }
-            }
-            if (!window.confirm(`Excluir "${item.nome}"? Checklists já realizados continuam com o nome gravado.`)) return;
-            try {
-                await remove(CONFIG[tipo].className, item.objectId);
-                this.$toast.add({ severity: 'success', summary: 'Sucesso!', detail: 'Excluído', life: 2500 });
-                this.load();
-            } catch (error) {
-                this.erro(error);
             }
         },
     },
@@ -262,7 +240,6 @@ export default {
                                 <template #body="{ data }">
                                     <div class="actions">
                                         <Button icon="pi pi-pencil" rounded text @click="abrirEdicao('objeto', data)" />
-                                        <Button icon="pi pi-trash" rounded text severity="danger" @click="excluir('objeto', data)" />
                                     </div>
                                 </template>
                             </Column>
@@ -319,7 +296,6 @@ export default {
                                 <template #body="{ data }">
                                     <div class="actions">
                                         <Button icon="pi pi-pencil" rounded text @click="abrirEdicao('localidade', data)" />
-                                        <Button icon="pi pi-trash" rounded text severity="danger" @click="excluir('localidade', data)" />
                                     </div>
                                 </template>
                             </Column>

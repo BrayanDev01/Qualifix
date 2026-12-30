@@ -6,6 +6,7 @@ import { apiError, callFunction, get, list, pointer } from '../services/checklis
 import {
     criticidadeInfo,
     formatDate,
+    passoLabel,
     ptCheckbox,
     statusPlanoSeverity,
     statusSeverity,
@@ -42,6 +43,7 @@ export default {
     methods: {
         criticidadeInfo,
         formatDate,
+        passoLabel,
         ptCheckbox,
         statusPlanoSeverity,
         statusSeverity,
@@ -141,7 +143,7 @@ export default {
                         <span class="k">Gestor responsável</span>
                         <span>{{ lp.gestorNome }} ({{ lp.gestorEmail }})</span>
                         <span class="k">Bloqueado no</span>
-                        <span>Passo {{ lp.passo }}</span>
+                        <span>{{ passoLabel(execution, lp.passo) }}</span>
                         <span class="k">Justificativa</span>
                         <span class="pre">{{ lp.justificativa }}</span>
                     </div>
@@ -166,7 +168,7 @@ export default {
                     <i class="pi pi-check-circle"></i>
                     <div>
                         <b>Liberado pelo Gestor</b> — assinado por {{ lp.assinadoPor }} em {{ formatDate(lp.assinadoEm, true) }}.
-                        <template v-if="Number(lp.passo) === 1">
+                        <template v-if="Number(lp.passo) === 1 && !execution.unico">
                             O passo 2 (saída) pode ser feito normalmente; as pendências acima continuam em aberto e não bloqueiam de novo.
                         </template>
                         <template v-else>A embarcação está liberada para sair com as pendências acima.</template>
@@ -209,7 +211,7 @@ export default {
                     <div v-if="!recusando" class="inline">
                         <Checkbox v-model="ciente" :binary="true" inputId="assCiente" :pt="ptCheckbox(ciente)" />
                         <label for="assCiente">
-                            <template v-if="Number(lp?.passo) === 1">
+                            <template v-if="Number(lp?.passo) === 1 && !execution.unico">
                                 Declaro que assumo a responsabilidade por seguir para o passo 2 de <b>{{ execution.objeto }}</b>
                                 com as pendências do passo 1 listadas acima.
                             </template>
