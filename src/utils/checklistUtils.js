@@ -73,10 +73,10 @@ export const passoLabel = (registro, passo) => (registro?.unico ? 'Checklist ún
 
 /**
  * Checklist em andamento que impede iniciar este roteiro na embarcação.
- * O Checklist Único não entra no fluxo de 2 passos: só é impedido por outro do mesmo roteiro ou por um único bloqueado.
+ * A embarcação pode ter vários checklists ao mesmo tempo, mas só um de cada roteiro (mesma regra do servidor).
  */
 export const impedeInicio = (execucao, template) =>
-    !template?.unico || !!execucao.unico || execucao.template?.objectId === template.objectId;
+    !!template && execucao.template?.objectId === template.objectId;
 export const tipoAvaliado = (tipo) => !!TIPOS_CAMPO.find((t) => t.value === tipo)?.avaliado;
 /** Item que pode abrir NC (um Sim/Não em que nenhuma resposta é NC só registra o dado). */
 export const itemAvaliado = (item) => tipoAvaliado(item.tipo) && !(item.tipo === 'sim_nao' && !item.respostaNC);

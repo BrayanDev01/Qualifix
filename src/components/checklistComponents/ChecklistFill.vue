@@ -45,7 +45,7 @@ export default {
         return {
             userInfos: JSON.parse(localStorage.getItem('loggedUser')),
             planosAbertos: [], // planos não aprovados desta embarcação
-            ocupados: {}, // objetoId -> checklist em andamento
+            ocupados: {}, // objetoId -> checklist deste roteiro em andamento
             objetoId: null,
             localidadeId: null,
             localidades: [],
@@ -91,7 +91,7 @@ export default {
             return (this.template?.objetos || []).map((o) => ({
                 ...o,
                 ocupado: !!this.ocupados[o.objectId],
-                rotulo: this.ocupados[o.objectId] ? `${o.nome} — checklist em andamento` : o.nome,
+                rotulo: this.ocupados[o.objectId] ? `${o.nome} — este checklist já está em andamento` : o.nome,
             }));
         },
         objetoSelecionado() {
@@ -204,7 +204,7 @@ export default {
                 console.log(error);
             }
         },
-        /** embarcações deste modelo que já têm checklist em andamento */
+        /** embarcações que já têm este mesmo roteiro em andamento (outros roteiros não impedem) */
         async getOcupados() {
             this.ocupados = {};
             const objetos = this.template?.objetos || [];
@@ -213,9 +213,10 @@ export default {
                 const execs = await list('ChecklistExecution', {
                     where: JSON.stringify({
                         status: { $in: STATUS_EXEC_ABERTOS },
+                        template: { __type: 'Pointer', className: 'ChecklistTemplate', objectId: this.template.objectId },
                         $or: [{ objetoId: { $in: objetos.map((o) => o.objectId) } }, { objeto: { $in: objetos.map((o) => o.nome) } }],
                     }),
-                    keys: 'objetoId,objeto,template,templateName,status,unico',
+                    keys: 'objetoId,objeto,template,templateName,status',
                 });
                 const m = {};
                 for (const e of execs.filter((x) => impedeInicio(x, this.template))) {
@@ -308,7 +309,7 @@ export default {
         },
         validate() {
             if (this.passo === 1 && !this.objetoId) return 'Selecione a embarcação / objeto.';
-            if (this.checklistEmAndamento) return `${this.objetoSelecionado.nome} já tem um checklist em andamento.`;
+            if (this.checklistEmAndamento) return `${this.objetoSelecionado.nome} já tem este checklist em andamento.`;
             if (!this.localidadeId) return 'Selecione a localidade.';
             for (const [idx, r] of this.respostas.entries()) {
                 if (r.plano) continue;
@@ -485,9 +486,9 @@ export default {
             <div v-if="checklistEmAndamento" class="banner danger">
                 <i class="pi pi-lock"></i>
                 <div>
-                    <b>{{ objetoSelecionado?.nome }} já tem um checklist em andamento</b>
+                    <b>{{ objetoSelecionado?.nome }} já tem este checklist em andamento</b>
                     ("{{ checklistEmAndamento.templateName }}" — {{ checklistEmAndamento.status }}).
-                    Conclua-o antes de abrir outro.
+                    Conclua-o antes de iniciar o mesmo checklist de novo.
                 </div>
             </div>
 
